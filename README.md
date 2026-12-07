@@ -117,8 +117,8 @@ The card along the bottom left reads everything off the camera and the scene:
 
 - **Craft and orbit plan** — an isometric drawing of the craft, and a plan of its orbit
   with the wedge of sky that is in frame. The drawing is the same model the design notes
-  turn: a rigid body cut like a gem, mirror below its widest line and a flat radiator
-  on top, with two cameras looking out of its side at the hole.
+  turn: a ball of small mirror tiles, with a belt round its middle that carries the
+  cameras and the engines, and a flat radiator sunk into its top.
 - **Attitude** — the disk's plane as the imager sees it, with roll and pitch.
 - **Clocks** — time since deployment far from the hole, and on the craft, which runs
   slow by `sqrt(1 - 3 rs / 2r)`. The gap is the same for everyone who opens the page
@@ -195,9 +195,9 @@ rather than the look:
   the top of their orbits, as art: they are where the best pictures are. For the same
   reason there is no rock or planet in the system; an earlier version had one.
 - **The other craft.** Its glint is the one thing deliberately brighter than it
-  should be: disk light off a five-metre mirror two astronomical units away would
+  should be: disk light off a four-metre mirror ball two astronomical units away would
   be around magnitude 22. It is shown as a small star, about as bright as the
-  brightest real one in the frame, shimmering slowly as its facets catch the light.
+  brightest real one in the frame, shimmering slowly as its tiles catch the light.
 
 Both options go up to 1 for a sky that looks like space rather than like a photograph.
 

@@ -1,4 +1,4 @@
-import { ENGINES, FLAT, GEM, JETS, MAST, TILT, WINDOWS, gem, type Facet } from './craft3d';
+import { BALL, CAP_F, ENGINES, JETS, MAST, TABLE as TABLE_AT, TILT, WINDOWS } from './craft3d';
 
 /**
  * The craft as a solid thing, for the view from outside it: the same shape as the line model in craft3d.ts
@@ -27,14 +27,14 @@ const COPPER = 17;
 const STROBE = 19;
 // Black-anodised metal: the inside of anything that looks at the light.
 const BLACK = 20;
-// The mirror: flat plates of refractory, pale gold, in tiles.
-const PLATE = 21;
 // A window that turns the heat away and lets the picture through.
 const WINDOW = 22;
 // The middle of an ion engine's beam.
 const BEAM = 23;
-// The dark ribs along every edge, where two plates meet.
+// Carbon: the belt, and the barrels the engines sit in.
 const EDGE = 24;
+// One mirror tile of the ball's skin. The fraction carries the tile's own chance: how it is tilted, how bright.
+const SHELL = 25;
 
 
 const rad = (deg: number): number => (deg * Math.PI) / 180;
@@ -60,13 +60,6 @@ function build(marks: Record<string, Rect>): { tris: Float32Array; decals: Float
     for (let i = 1; i + 1 < pts.length; i++) {
       for (const k of [0, i, i + 1]) tris.push(pts[k][0], pts[k][1], pts[k][2], n[0], n[1], n[2], mat, flats[k][0], flats[k][1]);
     }
-  };
-  /** One of the craft's flat faces, laid out in its own plane (metres from its middle) so that tiles can be set on it. */
-  const plate = (f: Facet, mat: number): void => {
-    const mid = scaled(f.pts.reduce((a, b) => plus(a, b)), 1 / f.pts.length);
-    const e1 = unit(sub(f.pts[1], f.pts[0])), e2 = cross(f.n, e1);
-    const dot = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    sheetFace(f.pts, f.pts.map((q): [number, number] => [dot(sub(q, mid), e1), dot(sub(q, mid), e2)]), mat);
   };
   /**
    * A marking laid flat on a surface: its middle, half its width as a vector along its reading direction, and half
@@ -194,100 +187,101 @@ function build(marks: Record<string, Rect>): { tris: Float32Array; decals: Float
   };
 
   const UP: V3 = [-1, 0, 0];       // away from the heat
-  const TABLE = -GEM.table.h;
+  const R = BALL.r;
+  const TABLE = TABLE_AT.f;
   /** A place on the table (l, u), a height above it. */
   const onTable = (l: number, u: number, h = 0): V3 => [TABLE - h, l, u];
-  const dot = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  /** A place on the ball: `a` degrees round from straight down, `turn` degrees round the axis from the side towards the hole. */
+  const onBall = (a: number, turn: number): V3 => [R * Math.cos(rad(a)), R * Math.sin(rad(a)) * Math.cos(rad(turn)), R * Math.sin(rad(a)) * Math.sin(rad(turn))];
+  /** The belt at `turn` degrees round: out from it, along it (to the right as one faces it from outside), and its middle. */
+  const belt = (turn: number): { out: V3; along: V3; mid: V3 } => {
+    const out: V3 = [0, Math.cos(rad(turn)), Math.sin(rad(turn))];
+    return { out, along: cross(UP, out), mid: scaled(out, BALL.belt.r) };
+  };
 
-  // ---- the body: every face a flat plate. Mirror below the girdle and on the crown; inside the crown's edge,
-  // blanket; the table is the radiator, with the antenna at its middle.
-  const facets = gem();
-  for (const f of facets) {
-    if (f.kind === 'table') plate(f, RADIATOR);
-    else if (f.kind === 'rim') plate(f, FOIL);
-    else if (f.kind === 'culet') plate(f, BLACK);
-    else plate(f, PLATE);
-  }
-  // A dark rib along every edge. Two plates cannot meet in a knife edge that hot: each edge is a bar of carbon
-  // the plates are let into, and it is what the eye reads the cut by.
-  {
-    const seen = new Set<string>();
-    const key = (q: V3): string => q.map((v) => v.toFixed(3)).join(',');
-    for (const f of facets) {
-      if (f.kind === 'table') continue;
-      f.pts.forEach((a, k) => {
-        const b = f.pts[(k + 1) % f.pts.length];
-        const id = [key(a), key(b)].sort().join('|');
-        if (seen.has(id)) return;
-        seen.add(id);
-        const d = sub(b, a);
-        lathe(a, d, [[0, 0.04], [Math.hypot(...d), 0.04]], EDGE, 8, EDGE, 'none');
-      });
-      for (const q of f.pts) if (!seen.has(key(q))) { seen.add(key(q)); sphere(q, 0.055, EDGE, 10); }
+  // ---- the skin: small flat mirror tiles, in rounds, from the window at the bottom up to the belt and from
+  // the belt up to the cap. A flat mirror that bears the heat can be made and a curved one cannot, so the ball
+  // is made of flats; no two lie quite true, and each shows its own piece of the disk.
+  let seed = 7;
+  const chance = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const tiles = (a0: number, a1: number): void => {
+    const rows = Math.max(1, Math.round((rad(a1 - a0) * R) / BALL.tile));
+    for (let i = 0; i < rows; i++) {
+      const p = a0 + ((a1 - a0) * i) / rows, q = a0 + ((a1 - a0) * (i + 1)) / rows;
+      const n = Math.max(6, Math.round((2 * Math.PI * R * Math.sin(rad((p + q) / 2))) / BALL.tile));
+      const shift = chance() * 360;
+      for (let k = 0; k < n; k++) {
+        const t0 = shift + (360 * k) / n, t1 = shift + (360 * (k + 1)) / n;
+        const pts = [onBall(p, t0), onBall(p, t1), onBall(q, t1), onBall(q, t0)];
+        const nrm = unit(plus(...pts));
+        const mat = SHELL + chance() * 0.4;
+        const uv = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+        for (const j of [0, 1, 2, 0, 2, 3]) tris.push(...pts[j], ...nrm, mat, uv[j][0], uv[j][1]);
+      }
     }
-  }
-  /** The girdle face towards 60 i degrees: out from it, along it (to the right as one faces it from outside), and its middle. */
-  const girdle = (i: number): { out: V3; along: V3; mid: V3 } => {
-    const out: V3 = [0, Math.cos(rad(60 * i)), Math.sin(rad(60 * i))];
-    return { out, along: cross(UP, out), mid: scaled(out, FLAT) };
   };
-  /** The crown facet on that side: its outward normal, the way up its slope, and its middle. */
-  const crown = (i: number): { n: V3; slope: V3; along: V3; mid: V3 } => {
-    const f = facets.find((q) => q.kind === 'crown' && q.side === i)!;
-    const mid = scaled(f.pts.reduce((a, b) => plus(a, b)), 0.25);
-    const along = girdle(i).along;
-    return { n: f.n, slope: cross(f.n, along), along, mid };
-  };
+  const deg = (x: number): number => (x * 180) / Math.PI;
+  const beltEdge = deg(Math.acos((BALL.belt.half + 0.04) / R));
+  tiles(deg(Math.asin(BALL.eye / R)), beltEdge);
+  tiles(180 - beltEdge, 180 - deg(Math.asin(BALL.cap.r / R)));
 
-  // ---- the culet: the small flat at the very bottom, looking straight down at the disk. The thermal imager and
-  // the photometer look out through it: a dark window in a ring.
+  // ---- the belt: a band of carbon round the middle, a little proud of the tiles, with a bolted rail along
+  // each edge. Everything that has to look out or push is set into it.
   {
-    const c: V3 = [GEM.culet.f, 0, 0];
-    lathe(c, [1, 0, 0], [[0, 0.3], [0.05, 0.3], [0.05, 0.24], [0.01, 0.22]], METAL, 32, METAL, 'none');
+    const h = BALL.belt.half, rs = Math.sqrt(R * R - (h + 0.04) * (h + 0.04)) - 0.01;
+    lathe([-h - 0.04, 0, 0], [1, 0, 0], [[0, rs], [0.04, BALL.belt.r], [2 * h + 0.04, BALL.belt.r], [2 * h + 0.08, rs]], EDGE, 96, EDGE, 'none');
+    for (const k of [1, -1]) lathe([k * (h - 0.05), 0, 0], [1, 0, 0], [[0, BALL.belt.r + 0.012], [0.05 * k, BALL.belt.r + 0.012]], RAIL, 96, RAIL, 'none');
+  }
+
+  // ---- the window at the very bottom, looking straight down at the disk. The thermal imager and the
+  // photometer look out through it: a dark window in a ring.
+  {
+    const c: V3 = [Math.sqrt(R * R - BALL.eye * BALL.eye) - 0.02, 0, 0];
+    lathe(c, [1, 0, 0], [[0, BALL.eye + 0.02], [0.05, BALL.eye + 0.02], [0.05, 0.24], [0.01, 0.22]], METAL, 32, METAL, 'none');
     const dome: [number, number][] = [];
     for (let i = 0; i <= 8; i++) dome.push([0.01 + 0.06 * Math.cos((Math.PI / 2) * (i / 8)), 0.22 * Math.sin((Math.PI / 2) * (i / 8))]);
     lathe(c, [1, 0, 0], dome.reverse(), LENS, 32, LENS, 'none');
   }
 
-  // ---- the two cameras' windows, in the girdle face towards the hole. Each is set back in a frame, under a
-  // brow on the side the heat comes from.
-  {
-    const g = girdle(0);
-    const at = (u: number, f: number, proud = 0): V3 => plus(g.mid, scaled(g.along, -u), [f, 0, 0], scaled(g.out, proud));
-    for (const w of [WINDOWS.nac, WINDOWS.wfi]) {
-      const c = at(w.u, w.f, 0.01);
-      lathe(c, g.out, [[0, w.r * 1.32], [0.06, w.r * 1.32], [0.06, w.r * 1.08], [0.02, w.r]], METAL, 40, METAL, 'none');
-      lathe(plus(c, scaled(g.out, 0.02)), g.out, [[0, w.r], [0.001, 0]], WINDOW, 40, WINDOW, 'none');
-      // The brow: below the window, on the lit side.
-      box(plus(c, [w.r * 1.36, 0, 0], scaled(g.out, 0.0)), scaled(g.along, w.r * 1.3), scaled(g.out, 0.1 + w.r * 0.25), [0.014, 0, 0], BLACK);
-    }
-    // A plate between them carries their names.
-    box(at(-0.02, -0.25, 0.0), scaled(g.along, 0.2), [0.05, 0, 0], scaled(g.out, 0.015), METAL);
+  // ---- the two cameras' windows, in the belt, towards the hole. Each is set back in a frame, under a brow
+  // on the side the heat comes from.
+  for (const w of [WINDOWS.nac, WINDOWS.wfi]) {
+    const g = belt(w.turn);
+    const c = plus(g.mid, scaled(g.out, 0.01));
+    lathe(c, g.out, [[0, w.r * 1.26], [0.06, w.r * 1.26], [0.06, w.r * 1.08], [0.02, w.r]], METAL, 40, METAL, 'none');
+    lathe(plus(c, scaled(g.out, 0.02)), g.out, [[0, w.r], [0.001, 0]], WINDOW, 40, WINDOW, 'none');
+    box(plus(c, [w.r * 1.3, 0, 0]), scaled(g.along, w.r * 1.25), scaled(g.out, 0.1 + w.r * 0.25), [0.014, 0, 0], BLACK);
   }
 
-  // ---- the table: the craft's cold face. A ring of radiator in six panels, the antenna at its middle, a
-  // service hatch, two star trackers, and the mast.
+  // ---- the cap: a flat cut across the top of the ball, with the table sunk a hand inside it. The table is the
+  // craft's cold face: a ring of radiator in six panels, the antenna at its middle, a service hatch, two star
+  // trackers, and the mast.
   {
+    const rc = BALL.cap.r, rt = TABLE_AT.r;
+    lathe([CAP_F, 0, 0], UP, [[-0.05, rc + 0.03], [0.03, rc + 0.03], [0.03, rt]], RAIL, 96, RAIL, 'none');
+    lathe([CAP_F, 0, 0], UP, [[0.03, rt], [-BALL.cap.sink, rt]], FOIL, 96, FOIL, 'none');
+    const t = ring(TABLE, rt, 72).reverse();
+    sheetFace(t, t.map((q): [number, number] => [q[1], q[2]]), RADIATOR);
     // The antenna: a six-sided field of small copper squares, a finger proud of the radiator.
-    const a = ring(TABLE - 0.012, 0.72, 6, 30);
+    const a = ring(TABLE - 0.012, 0.6, 6, 30);
     sheetFace(a.slice().reverse(), a.slice().reverse().map((q): [number, number] => [q[1], q[2]]), ANTENNA);
-    wall(a, ring(TABLE, 0.72, 6, 30), METAL);
-    // Six seams, from the antenna's corners to the table's.
+    wall(a, ring(TABLE, 0.6, 6, 30), METAL);
+    // Six seams, from the antenna's corners to the table's edge.
     for (let i = 0; i < 6; i++) {
       const th = rad(30 + 60 * i), c = Math.cos(th), sn = Math.sin(th);
-      box([TABLE, 1.2 * c, 1.2 * sn], [0, 0.47 * c, 0.47 * sn], [0, -0.02 * sn, 0.02 * c], [-0.012, 0, 0], RAIL);
+      box([TABLE, 0.9 * c, 0.9 * sn], [0, 0.29 * c, 0.29 * sn], [0, -0.02 * sn, 0.02 * c], [-0.012, 0, 0], RAIL);
     }
     for (const k of [1, -1]) {
-      const foot = onTable(0.3, 1.1 * k);
+      const foot = onTable(0.25, 0.85 * k);
       box(foot, [0, 0.12, 0], [0, 0, 0.12], [-0.08, 0, 0], METAL);
       const aim = unit([-1, 0.15, 0.25 * k]);
       lathe(plus(foot, [-0.06, 0, 0]), aim, [[0, 0.09], [0.26, 0.09]], METAL, 20, DARK, 'none');
       lathe(plus(foot, [-0.06, 0, 0]), aim, [[0.26, 0.09], [0.26, 0.08], [0.08, 0.08]], DARK, 20, LENS, 'both');
-      decal(k === 1 ? 'asta' : 'astb', onTable(0.62, 1.1 * k, 0.004), [0, 0, 0.1], [0, 0.035, 0]);
+      decal(k === 1 ? 'asta' : 'astb', onTable(0.52, 0.85 * k, 0.004), [0, 0, 0.1], [0, 0.035, 0]);
     }
-    decal('hatch', onTable(0.95, -0.2, 0.004), [0, 0, 0.19], [0, 0.19, 0]);
-    decal('nostep', onTable(-0.25, -1.15, 0.004), [0, 0, 0.26], [0, 0.07, 0]);
-    decal('lift', onTable(-0.3, 1.25, 0.004), [0, 0, 0.1], [0, 0.07, 0]);
+    decal('hatch', onTable(0.88, -0.15, 0.004), [0, 0, 0.15], [0, 0.15, 0]);
+    decal('nostep', onTable(-0.2, -0.88, 0.004), [0, 0, 0.2], [0, 0.055, 0]);
+    decal('lift', onTable(-0.3, 0.95, 0.004), [0, 0, 0.1], [0, 0.07, 0]);
   }
   // The mast: a fixed spar at the back of the table, tapering. The magnetometer rides on an arm off it, in the
   // shade; the strobe is at its head; and two whiskers of bare refractory wire reach up and out from it, the
@@ -307,9 +301,9 @@ function build(marks: Record<string, Rect>): { tris: Float32Array; decals: Float
     }
   }
 
-  // ---- two ion engines, one set into each of the girdle's corners that lie along the orbit: the only way an
-  // orbit is trimmed. Down there the push goes through the craft's middle and turns nothing. Each sits in a
-  // barrel let into the corner, with only the lip of its bell standing out: dark refractory, a glow within.
+  // ---- two ion engines in the belt, on the line of the orbit: the only way an orbit is trimmed. There the
+  // push goes through the ball's middle and turns nothing. Each sits in a barrel let into the belt, with only
+  // the lip of its bell standing out: dark refractory, a glow within.
   const engine = (at: V3, dir: V3, s: number): void => {
     const hint: V3 = [1, 0, 0];
     const sec = (rows: [number, number][]): [number, number, number][] => rows.map(([d, r]): [number, number, number] => [d * s, 0, r * s]);
@@ -326,63 +320,50 @@ function build(marks: Record<string, Rect>): { tris: Float32Array; decals: Float
   };
   for (const e of ENGINES) {
     const dir: V3 = [0, 0, e.way];
-    const at: V3 = [e.f, 0, e.u * e.way];
-    // The barrel: it breaks out of the two faces either side of the corner, and ends in a bolted ring.
-    // The bell's throat is clear of the corner, so nothing of the body shows inside it.
-    lathe(plus(at, scaled(dir, -0.1)), dir, [[0, 0.27], [0.43, 0.27]], EDGE, 28, EDGE, 'none');
-    lathe(plus(at, scaled(dir, 0.33)), dir, [[0, 0.29], [0.06, 0.29], [0.06, 0.19]], RAIL, 28, RAIL, 'start');
-    engine(at, dir, 0.7);
+    const at: V3 = [0, 0, e.u * e.way];
+    // The bell's throat is clear of the belt, so nothing of the body shows inside it.
+    lathe(plus(at, scaled(dir, -0.1)), dir, [[0, 0.23], [0.38, 0.23]], EDGE, 28, EDGE, 'none');
+    lathe(plus(at, scaled(dir, 0.28)), dir, [[0, 0.25], [0.05, 0.25], [0.05, 0.165]], RAIL, 28, RAIL, 'start');
+    engine(at, dir, 0.6);
   }
 
-  // ---- small jets, in two rings. Six clusters stand at the corners of the crown's edge, on the cold side, as
-  // BepiColombo's stand on its radiator; four more are let into the girdle's other corners, where the craft
-  // is widest and a jet turns it most. A push on one ring against a push on the other turns the craft without
-  // moving it. Every nozzle is canted outwards, so that no plume crosses the radiator, the antenna or a window.
+  // ---- small jets, in two rings. Six clusters stand on the edge of the cap, on the cold side, as
+  // BepiColombo's stand on its radiator; four more are let into the belt, where the craft is widest and a jet
+  // turns it most. A push on one ring against a push on the other turns the craft without moving it. Every
+  // nozzle is canted outwards, so that no plume crosses the radiator, the antenna or a window.
   const nozzle: [number, number][] = [[0, 0.018], [0.02, 0.018], [0.075, 0.042]];
-  for (let i = 0; i < 6; i++) {
-    const c = Math.cos(rad(JETS.turn + 60 * i)), sn = Math.sin(rad(JETS.turn + 60 * i));
+  for (const turn of JETS.cap) {
+    const c = Math.cos(rad(turn)), sn = Math.sin(rad(turn));
     const out: V3 = [0, c, sn], round: V3 = [0, -sn, c];
-    const base: V3 = [-JETS.h + 0.02, JETS.r * c, JETS.r * sn];
+    const base: V3 = [CAP_F - 0.02, BALL.cap.r * c, BALL.cap.r * sn];
     box(base, scaled(out, 0.07), scaled(round, 0.1), [-0.11, 0, 0], PAINT, RAIL);
-    // Its feed line, down the inside of the crown's edge to the table.
-    pipe([plus(base, [-0.05, 0, 0], scaled(out, -0.07)), plus(base, [-0.05, 0, 0], scaled(out, -0.13)), [TABLE - 0.02, (JETS.r - 0.13) * c, (JETS.r - 0.13) * sn]], 0.012, COPPER, 6);
+    // Its feed line, down the inside of the cap's edge to the table.
+    pipe([plus(base, [-0.05, 0, 0], scaled(out, -0.07)), plus(base, [-0.05, 0, 0], scaled(out, -0.15)), [TABLE - 0.02, (BALL.cap.r - 0.15) * c, (BALL.cap.r - 0.15) * sn]], 0.012, COPPER, 6);
     const mid = plus(base, [-0.06, 0, 0]);
     lathe(plus(base, [-0.11, 0, 0], scaled(out, 0.02)), plus([-1, 0, 0], scaled(out, 0.35)), nozzle, BELL, 12, BLACK, 'start');
     for (const k of [1, -1]) lathe(plus(mid, scaled(round, 0.1 * k)), plus(scaled(round, 0.77 * k), scaled(out, 0.5), [-0.4, 0, 0]), nozzle, BELL, 12, BLACK, 'start');
   }
-  for (const turn of JETS.girdle) {
-    const c = Math.cos(rad(turn)), sn = Math.sin(rad(turn));
-    const out: V3 = [0, c, sn], round: V3 = [0, -sn, c];
-    // A dark block let into the corner's rib, in the upper half of the band.
-    const base: V3 = [-0.08, (GEM.girdle.r - 0.05) * c, (GEM.girdle.r - 0.05) * sn];
-    box(base, scaled(out, 0.09), scaled(round, 0.11), [-0.2, 0, 0], BLACK, RAIL);
-    const mid = plus(base, [-0.1, 0, 0], scaled(out, 0.03));
-    for (const k of [1, -1]) lathe(plus(mid, scaled(round, 0.11 * k)), plus(scaled(round, 0.9 * k), scaled(out, 0.42)), nozzle, BELL, 12, BLACK, 'start');
+  for (const turn of JETS.belt) {
+    const g = belt(turn);
+    const base = plus(scaled(g.out, BALL.belt.r - 0.05), [-0.05, 0, 0]);
+    box(base, scaled(g.out, 0.08), scaled(g.along, 0.11), [-0.2, 0, 0], BLACK, RAIL);
+    const mid = plus(base, [-0.1, 0, 0], scaled(g.out, 0.03));
+    for (const k of [1, -1]) lathe(plus(mid, scaled(g.along, 0.11 * k)), plus(scaled(g.along, 0.9 * k), scaled(g.out, 0.42)), nozzle, BELL, 12, BLACK, 'start');
   }
 
-  // ---- markings. The craft's name and number are on the crown, fore and aft, where the paint stays cool: read
-  // from above, with the girdle at one's feet. Warning bands run under the engines, and small stencils name
-  // what is what.
-  for (const i of [0, 3]) {
-    const c = crown(i);
-    const at = (along: number, up: number): V3 => plus(c.mid, scaled(c.along, along), scaled(c.slope, up));
-    decal('name', at(0, 0.24), scaled(c.along, 0.5), scaled(c.slope, 0.085));
-    decal('slv1', at(0, -0.05), scaled(c.along, 0.46), scaled(c.slope, 0.105), DECAL_1);
-    decal('slv2', at(0, -0.05), scaled(c.along, 0.46), scaled(c.slope, 0.105), DECAL_2);
-    decal('reg', at(0, -0.3), scaled(c.along, 0.46), scaled(c.slope, 0.03));
-    decal('mark', at(-0.95, 0.0), scaled(c.along, 0.13), scaled(c.slope, 0.13));
-    decal(i === 0 ? 'red1' : 'red2', at(0.95, 0.05), scaled(c.along, 0.2), scaled(c.slope, 0.055));
-  }
-  for (const i of [1, 2, 4, 5]) {
-    const c = crown(i);
-    decal('stripe', plus(c.mid, scaled(c.slope, -0.36)), scaled(c.along, 1.0), scaled(c.slope, 0.035));
-    decal('caution', plus(c.mid, scaled(c.slope, 0.3), scaled(c.along, i === 1 || i === 4 ? -0.55 : 0.55)), scaled(c.along, 0.3), scaled(c.slope, 0.045));
-  }
+  // ---- markings, on the belt: the craft's name and number on the side away from the hole, the maker's mark
+  // and a stencil either side of them, and a caution by each engine.
   {
-    const g = girdle(0);
-    decal('nac', plus(g.mid, scaled(g.along, 0.02), [-0.25, 0, 0], scaled(g.out, 0.018)), scaled(g.along, 0.17), [-0.04, 0, 0]);
+    const at = (turn: number, up: number): V3 => plus(belt(turn).mid, scaled(UP, up));
+    const g = belt(180);
+    decal('name', at(180, 0.16), scaled(g.along, 0.3), scaled(UP, 0.05));
+    decal('slv1', at(180, -0.02), scaled(g.along, 0.26), scaled(UP, 0.065), DECAL_1);
+    decal('slv2', at(180, -0.02), scaled(g.along, 0.26), scaled(UP, 0.065), DECAL_2);
+    decal('reg', at(180, -0.2), scaled(g.along, 0.27), scaled(UP, 0.018));
+    decal('mark', at(162, 0), scaled(belt(162).along, 0.11), scaled(UP, 0.11));
+    decal('red1', at(198, 0), scaled(belt(198).along, 0.16), scaled(UP, 0.045));
+    for (const t of [72, 108, 252, 288]) decal('caution', at(t, 0), scaled(belt(t).along, 0.2), scaled(UP, 0.03));
   }
-  void dot;
   return { tris: new Float32Array(tris), decals: new Float32Array(decals), lines: new Float32Array(lines) };
 }
 
@@ -566,14 +547,9 @@ uniform vec3 uEyePos;   // where the eye is, in the craft's axes
 uniform float uLine;    // > 0: a thin part, drawn in this shade
 out vec4 o;
 
-${(() => {
-  // The craft's body as the space inside a set of planes: its faces, and a lid across the crown's edge.
-  const planes = gem().filter((f) => f.kind !== 'table' && f.kind !== 'rim').map((f) => [...f.n, f.n[0] * f.pts[0][0] + f.n[1] * f.pts[0][1] + f.n[2] * f.pts[0][2]]);
-  planes.push([-1, 0, 0, GEM.crown.h]);
-  return `const int FACES = ${planes.length};\nconst vec4 FACE[${planes.length}] = vec4[${planes.length}](${planes.map((q) => `vec4(${q.map((v) => v.toFixed(5)).join(', ')})`).join(', ')});`;
-})()}
-const float TABLE_F = ${(-GEM.table.h).toFixed(3)};
-const float TABLE_R = ${GEM.table.r.toFixed(3)};
+const float BALL_R = ${BALL.r.toFixed(3)};
+const float TABLE_F = ${TABLE_AT.f.toFixed(3)};
+const float TABLE_R = ${TABLE_AT.r.toFixed(3)};
 // The way to the hole and the way up, as the craft sees them (it leans towards the hole).
 const vec3 AHEAD = vec3(${Math.sin(TILT).toFixed(4)}, ${Math.cos(TILT).toFixed(4)}, 0.0);
 const vec3 UP = vec3(${(-Math.cos(TILT)).toFixed(4)}, ${Math.sin(TILT).toFixed(4)}, 0.0);
@@ -603,17 +579,12 @@ float grid(vec2 p, float pitch, float width) {
 float keep(float wavelength, float px) { return clamp(wavelength / (3.0 * px) - 0.33, 0.0, 1.0); }
 
 // How much of the light from one direction reaches a point: none, if the craft's own body is in the way.
-// 'open': the point is down on the table, inside the crown's edge, and sees only the sky above that edge.
+// 'open': the point is down on the table, inside the cap's edge, and sees only the sky above that edge.
 float reach(vec3 from, vec3 dir, bool open) {
   if (open) return smoothstep(0.05, 0.2, -dir.x);
-  float tn = 0.02, tf = 1e6;
-  for (int i = 0; i < FACES; i++) {
-    float d = dot(FACE[i].xyz, dir), gap = FACE[i].w - dot(FACE[i].xyz, from);
-    if (d > 1e-6) tf = min(tf, gap / d);
-    else if (d < -1e-6) tn = max(tn, gap / d);
-    else if (gap < 0.0) return 1.0;
-  }
-  return tn < tf ? 0.0 : 1.0;
+  float b = dot(from, dir), c = dot(from, from) - BALL_R * BALL_R;
+  if (c <= 0.0) return b > 0.0 ? 1.0 : 0.0;
+  return b < 0.0 && b * b > c ? 0.0 : 1.0;
 }
 
 // What the craft sees in a direction: the disk's floor below, hotter and brighter ahead; the hole's arc over the
@@ -689,32 +660,20 @@ void main() {
     rough = 0.52;
     shade = 1.0 - 0.6 * seam - 0.5 * button;
     shade *= 0.9 + 0.1 * noise(p * 2.3);
-  } else if (mat == 21) {
-    // The mirror: plates of refractory, pale gold, cut in triangles. No two lie quite in one plane, so each
-    // shows a slightly different piece of the disk; the joints between them are dark.
-    vec2 c = vUv;
-    const float S = 0.46;
-    vec3 k = vec3(c.x, c.x * 0.5 + c.y * 0.8660254, -c.x * 0.5 + c.y * 0.8660254) / (S * 0.8660254);
-    vec3 cellId = floor(k);
-    vec3 d3 = (0.5 - abs(fract(k) - 0.5)) * S * 0.8660254;
-    float joint = min(d3.x, min(d3.y, d3.z));
-    float px = max(length(dFdx(c)), length(dFdy(c)));
-    float seam = (1.0 - smoothstep(0.006, 0.006 + px * 1.5, joint)) * min(1.0, 0.012 / (0.006 + px * 1.5));
-    vec3 tile = vec3(hash(cellId.xy + cellId.z * 7.0), hash(cellId.yz + cellId.x * 11.0), hash(cellId.zx + cellId.y * 13.0)) - 0.5;
-    // Which ways the plate's own two directions run.
-    vec3 dp1 = dFdx(p), dp2 = dFdy(p);
-    vec2 dc1 = dFdx(c), dc2 = dFdy(c);
-    float det = dc1.x * dc2.y - dc1.y * dc2.x;
-    vec3 e1 = abs(det) > 1e-12 ? normalize((dp1 * dc2.y - dp2 * dc1.y) / det) : vec3(0.0, 1.0, 0.0);
-    vec3 e2 = abs(det) > 1e-12 ? normalize((dp2 * dc1.x - dp1 * dc2.x) / det) : vec3(0.0, 0.0, 1.0);
-    n = normalize(n + (e1 * tile.x + e2 * tile.y) * 0.05 * keep(S, span) + (e1 * noise(p * 2.0) + e2 * noise(p * 2.0 + 9.0) - 0.5 * (e1 + e2)) * 0.03);
+  } else if (mat == 25) {
+    // One mirror tile of the ball: flat, pale gold, a dark joint round it. No two lie quite true, so each shows
+    // its own piece of the disk. From far off the tiles are finer than the pixels, and the ball is just round.
+    float chance = (vMat - 25.0) / 0.4;
+    vec2 c = vUv, fw = fwidth(vUv) * 1.5;
+    float seam = max(smoothstep(0.96 - fw.x, 0.96, abs(c.x)), smoothstep(0.96 - fw.y, 0.96, abs(c.y))) * keep(0.31, span);
+    vec3 roundN = normalize(p);
+    vec3 e1 = normalize(cross(roundN, vec3(1.0, 0.0, 0.0))), e2 = cross(roundN, e1);
+    float flat_ = keep(0.31, span);
+    n = normalize(mix(roundN, g, flat_) + (e1 * cos(chance * 44.0) + e2 * sin(chance * 44.0)) * 0.012 * flat_);
     paint = vec3(0.02, 0.015, 0.008);
-    mirror = vec3(0.96, 0.80, 0.52) * (0.9 + 0.2 * tile.z);
-    rough = 0.07 + 0.05 * (tile.z + 0.5);
-    shade = 1.0 - 0.85 * seam;
-    // A fastener at every corner where six plates meet.
-    float corner6 = 1.0 - smoothstep(0.022, 0.03, length(vec2(d3.x, d3.y)) + d3.z);
-    shade *= 1.0 - 0.5 * corner6 * keep(0.05, span);
+    mirror = vec3(0.96, 0.80, 0.52) * (0.9 + 0.2 * (chance - 0.5));
+    rough = 0.07 + 0.05 * chance;
+    shade = 1.0 - 0.7 * seam;
   } else if (mat == 2) {
     // The antenna: amber film on a stiff back, carrying a field of small copper squares, each with its feed line.
     vec2 c = vUv;
@@ -859,7 +818,7 @@ void main() {
     n = normalize(n + 0.04 * keep(0.017, span) * noise3(p * 60.0));
   }
 
-  // Down on the table, inside the crown's edge?
+  // Down on the table, inside the cap's edge?
   bool inWell = p.x < TABLE_F + 0.19 && length(p.yz) < TABLE_R;
   vec3 from = p + g * 0.03;
   // What is scattered: the light from every direction that can reach this point.
