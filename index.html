@@ -92,6 +92,10 @@
         font: 7.5px/1 var(--hud-mono); letter-spacing: 0.17em; text-transform: uppercase; color: var(--hud-dim); transition: color 0.2s;
       }
       #brand button:hover, #brand button:focus-visible { color: var(--hud-fg); outline: none; }
+      /* The mark and wordmark open the notes on the system. */
+      #brand button.logo { padding: 0; color: var(--hud-accent); }
+      #brand button.logo .word { transition: color 0.2s; }
+      #brand button.logo:is(:hover, :focus-visible) .word { color: #fff; }
       #brand button[aria-pressed="true"] { color: var(--hud-fg); }
       #brand button[aria-pressed="true"]::after { content: ""; position: absolute; left: 9px; right: 10px; bottom: 7px; height: 1px; background: var(--hud-accent); }
 
@@ -144,11 +148,11 @@
       #probe.folded .fold { order: 3; margin: 0; }
       #probe.folded .columns { display: none; }
       /* The one thing on the card that takes a click: opens the craft's design notes. */
-      #probe .notes, #probe .fold, #dossier .close {
+      #probe .notes, #probe .fold, .sheet .close, .sheet .other {
         pointer-events: auto; cursor: pointer; margin: -4px 0; padding: 4px 7px; border: 1px solid var(--hud-line); border-radius: 3px; background: none;
         font-family: var(--hud-mono); line-height: 1; transition: color 0.2s, border-color 0.2s;
       }
-      :is(#probe .notes, #probe .fold, #dossier .close):is(:hover, :focus-visible) { color: var(--hud-accent); border-color: var(--hud-accent); outline: none; }
+      :is(#probe .notes, #probe .fold, .sheet .close, .sheet .other):is(:hover, :focus-visible) { color: var(--hud-accent); border-color: var(--hud-accent); outline: none; }
       /* Two columns: the craft and its attitude on the left, the numbers and what it senses on the right. */
       #probe .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; }
       #probe .name { font: 300 10px/1 var(--hud-display); letter-spacing: 0.3em; text-transform: uppercase; }
@@ -178,50 +182,68 @@
 
       /* Design notes: a sheet of darker glass over the picture, scrolling inside itself. */
       /* The same sheet of glass as the card it opens from, and the same type: small tracked labels in mono, hairline rules, light text. Only the reading text is larger. */
-      #dossier {
+      .sheet {
         width: min(820px, calc(100vw - 40px)); max-height: min(800px, calc(100dvh - 40px)); padding: 0; overflow: hidden; border: 0; border-radius: var(--hud-radius);
         background: var(--hud-glass); -webkit-backdrop-filter: blur(14px) saturate(1.15); backdrop-filter: blur(14px) saturate(1.15);
         color: var(--hud-fg); font: 10px/1.2 var(--hud-mono); font-variant-numeric: tabular-nums;
       }
-      #dossier[open] { display: flex; flex-direction: column; animation: dossier-in 0.25s ease-out; }
+      .sheet[open] { display: flex; flex-direction: column; animation: sheet-in 0.25s ease-out; }
       /* Everything behind the sheet goes out of focus, so the picture and the panels under it do not compete with the text. */
-      #dossier::backdrop { background: rgba(0, 0, 0, 0.34); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
-      @keyframes dossier-in { from { opacity: 0; transform: translateY(8px); } }
-      #dossier .label { font: 7.5px/1 var(--hud-mono); letter-spacing: 0.17em; text-transform: uppercase; color: var(--hud-dim); }
-      #dossier header { display: flex; align-items: baseline; gap: 12px; margin: 0 18px; padding: 15px 0 12px; border-bottom: 1px solid var(--hud-line); }
-      #dossier header div { display: contents; }
-      #dossier h2 { margin: 0; font: 300 10px/1 var(--hud-display); letter-spacing: 0.3em; text-transform: uppercase; }
-      #dossier header p { margin: 0; }
-      #dossier .close { margin: -4px 0 -4px auto; }
-      #dossier .body { overflow-y: auto; padding: 16px 18px 20px; scrollbar-width: thin; scrollbar-color: var(--hud-line) transparent; }
+      .sheet::backdrop { background: rgba(0, 0, 0, 0.34); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+      @keyframes sheet-in { from { opacity: 0; transform: translateY(8px); } }
+      .sheet .label { font: 7.5px/1 var(--hud-mono); letter-spacing: 0.17em; text-transform: uppercase; color: var(--hud-dim); }
+      .sheet header { display: flex; align-items: baseline; gap: 12px; margin: 0 18px; padding: 15px 0 12px; border-bottom: 1px solid var(--hud-line); }
+      .sheet header div { display: contents; }
+      .sheet h2 { margin: 0; font: 300 10px/1 var(--hud-display); letter-spacing: 0.3em; text-transform: uppercase; }
+      .sheet header p { margin: 0; }
+      .sheet .close { margin: -4px 0 -4px auto; }
+      /* The way across to the other sheet of notes sits beside Close. */
+      .sheet .other { margin: -4px 0 -4px auto; }
+      .sheet .other + .close { margin-left: 6px; }
+      .sheet .body { overflow-y: auto; padding: 16px 18px 20px; scrollbar-width: thin; scrollbar-color: var(--hud-line) transparent; }
       /* Reading text: the display face, as in the title bar, a little larger than the readouts. */
-      #dossier p, #dossier dd, #dossier .payload td:not(.label) { font: 300 12px/1.55 var(--hud-display); color: rgba(236, 231, 222, 0.78); }
-      #dossier p { margin: 0 0 10px; }
-      #dossier .lead { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 28px; align-items: start; }
-      #dossier figure { margin: 0; }
-      #dossier .craft3d { display: block; width: 100%; aspect-ratio: 1; cursor: grab; touch-action: none; }
-      #dossier .craft3d.turning { cursor: grabbing; }
-      #dossier figcaption { margin-top: 10px; text-align: center; }
-      #dossier section { margin-top: 16px; padding-top: 13px; border-top: 1px solid var(--hud-line); }
-      #dossier h3 { margin: 0 0 12px; font-weight: 400; }
-      #dossier dl { display: grid; gap: 12px 28px; margin: 0; }
+      .sheet p, .sheet dd, .sheet .payload td:not(.label) { font: 300 12px/1.55 var(--hud-display); color: rgba(236, 231, 222, 0.78); }
+      .sheet p { margin: 0 0 10px; }
+      .sheet .lead { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 28px; align-items: start; }
+      .sheet figure { margin: 0; }
+      .sheet .craft3d { display: block; width: 100%; aspect-ratio: 1; cursor: grab; touch-action: none; }
+      .sheet .craft3d.turning { cursor: grabbing; }
+      .sheet figcaption { margin-top: 10px; text-align: center; }
+      /* The plan of the system: hairlines in the panel's own colours, the gas in the accent. */
+      .sheet .plan { display: block; width: 100%; fill: none; stroke: var(--hud-dim); stroke-width: 0.09; }
+      .sheet .plan stop { stop-color: var(--hud-accent); }
+      .sheet .plan .gas { stroke: none; }
+      .sheet .plan .edge { stroke: var(--hud-line); }
+      .sheet .plan .shadow { fill: rgba(0, 0, 0, 0.5); stroke-dasharray: 0.3 0.3; }
+      .sheet .plan .hole { fill: #000; stroke: var(--hud-fg); }
+      .sheet .plan .path { stroke: var(--hud-accent); stroke-opacity: 0.7; }
+      .sheet .plan .star { stroke: var(--hud-fg); stroke-opacity: 0.5; stroke-dasharray: 0.5 0.4; }
+      .sheet .plan .body { fill: var(--hud-fg); stroke: none; }
+      .sheet .plan .under { fill: none; stroke: var(--hud-fg); }
+      .sheet .plan .bar { stroke: var(--hud-dim); }
+      .sheet .plan text { fill: var(--hud-fg); stroke: none; font: 0.95px var(--hud-mono); letter-spacing: 0.12em; text-transform: uppercase; }
+      .sheet .plan text.dim { fill: var(--hud-dim); }
+      .sheet .truth { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .sheet section { margin-top: 16px; padding-top: 13px; border-top: 1px solid var(--hud-line); }
+      .sheet h3 { margin: 0 0 12px; font-weight: 400; }
+      .sheet dl { display: grid; gap: 12px 28px; margin: 0; }
       /* A part's name is a value, as on the card: mono, full strength. Its account is reading text. */
-      #dossier dt { margin-bottom: 4px; font-size: 10px; letter-spacing: 0.04em; color: var(--hud-fg); }
-      #dossier dd { margin: 0; }
-      #dossier p.note { margin: 14px 0 0; color: var(--hud-dim); }
-      #dossier .parts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      #dossier .spec { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; }
-      #dossier .spec div { display: grid; grid-template-columns: 84px 1fr; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--hud-line); }
-      #dossier .spec dt { margin: 0; font-size: 7.5px; letter-spacing: 0.17em; text-transform: uppercase; color: var(--hud-dim); }
-      #dossier .spec dd { font: inherit; color: var(--hud-fg); }
-      #dossier table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-      #dossier :is(th, td) { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--hud-line); text-align: left; vertical-align: top; font-weight: 300; }
-      #dossier .fleet { margin-top: 6px; font: 10px/1.2 var(--hud-mono); }
-      #dossier .fleet th { font-size: 7.5px; letter-spacing: 0.17em; text-transform: uppercase; color: var(--hud-dim); }
-      #dossier .payload tr:last-child :is(th, td) { border-bottom: 0; }
-      #dossier .payload th { width: 44px; font: 10px/1.9 var(--hud-mono); color: var(--hud-fg); }
-      #dossier .payload td b { display: block; margin-bottom: 2px; font: 10px/1.4 var(--hud-mono); letter-spacing: 0.04em; color: var(--hud-fg); }
-      #dossier .payload td.label { width: 150px; padding-right: 0; line-height: 2.6; text-align: right; }
+      .sheet dt { margin-bottom: 4px; font-size: 10px; letter-spacing: 0.04em; color: var(--hud-fg); }
+      .sheet dd { margin: 0; }
+      .sheet p.note { margin: 14px 0 0; color: var(--hud-dim); }
+      .sheet .parts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .sheet .spec { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; }
+      .sheet .spec div { display: grid; grid-template-columns: 84px 1fr; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--hud-line); }
+      .sheet .spec dt { margin: 0; font-size: 7.5px; letter-spacing: 0.17em; text-transform: uppercase; color: var(--hud-dim); }
+      .sheet .spec dd { font: inherit; color: var(--hud-fg); }
+      .sheet table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+      .sheet :is(th, td) { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--hud-line); text-align: left; vertical-align: top; font-weight: 300; }
+      .sheet .fleet { margin-top: 6px; font: 10px/1.2 var(--hud-mono); }
+      .sheet .fleet th { font-size: 7.5px; letter-spacing: 0.17em; text-transform: uppercase; color: var(--hud-dim); }
+      .sheet .payload tr:last-child :is(th, td) { border-bottom: 0; }
+      .sheet .payload th { width: 44px; font: 10px/1.9 var(--hud-mono); color: var(--hud-fg); }
+      .sheet .payload td b { display: block; margin-bottom: 2px; font: 10px/1.4 var(--hud-mono); letter-spacing: 0.04em; color: var(--hud-fg); }
+      .sheet .payload td.label { width: 150px; padding-right: 0; line-height: 2.6; text-align: right; }
       @media (max-width: 720px) {
         /* Small screens: the card spans the width above the copyright line, one column, scrolling inside itself when open. */
         :root { --hud-edge: 6px; }
@@ -231,14 +253,15 @@
         #probe .figures { grid-template-columns: 150px 82px; justify-content: start; gap: 20px; }
         #probe .instruments { max-width: 300px; }
         /* The notes take the whole small screen, less a margin, measured against the part of it the browser's own bars leave free. */
-        #dossier { width: calc(100vw - 16px); max-width: none; max-height: calc(100dvh - 16px); margin: auto; }
-        #dossier header { margin: 0 14px; }
-        #dossier .body { padding: 14px 14px 18px; }
-        #dossier .fleet { font-size: 9px; }
-        #dossier :is(th, td) { padding-right: 8px; }
-        #dossier .lead, #dossier .parts, #dossier .spec { grid-template-columns: minmax(0, 1fr); }
-        #dossier .lead figure { max-width: 260px; margin: 0 auto; }
-        #dossier .payload td.label { display: none; }
+        .sheet { width: calc(100vw - 16px); max-width: none; max-height: calc(100dvh - 16px); margin: auto; }
+        .sheet header { margin: 0 14px; }
+        .sheet .body { padding: 14px 14px 18px; }
+        .sheet .fleet { font-size: 9px; }
+        .sheet :is(th, td) { padding-right: 8px; }
+        .sheet .lead, .sheet .parts, .sheet .spec { grid-template-columns: minmax(0, 1fr); }
+        .sheet header p { display: none; }
+        .sheet .lead figure { max-width: 260px; margin: 0 auto; }
+        .sheet .payload td.label { display: none; }
       }
 
       /* Marker on the other craft: corner brackets on the glint, its name and range beside it. */

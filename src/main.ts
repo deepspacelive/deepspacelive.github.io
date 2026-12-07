@@ -5,6 +5,7 @@ import { Scopes } from './audio/scopes';
 import { Brand } from './brand';
 import { ARC_RADIUS, LIMB_RADIUS, lookAhead, WIDE_RADIUS } from './scene/orbit';
 import { fadeWhenIdle } from './idle';
+import { notes } from './notes';
 import { Probe } from './probe';
 import { Telemetry } from './telemetry';
 import { createControls } from './ui';
@@ -290,6 +291,7 @@ if (cfg.ui) {
       cfg.view = view;
       refresh();
     },
+    () => notes().system.open(),
   );
 }
 // For the profiling scripts: read the renderer's stats from outside.

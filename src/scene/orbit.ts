@@ -108,9 +108,9 @@ export function innerCraftFrom(outer: 'wide' | 'edge', seconds: number): { slv1:
 // sun survives here (the hole would only pull one apart inside about 1.1 rs),
 // but at this hole's size it is 0.4 of a pixel across: a point, and by far
 // the brightest thing in the sky, since it shines by itself.
-const STAR_RADIUS = 6.78;
-const STAR_TILT = Math.asin(2 / STAR_RADIUS); // its orbit is tilted about 17 degrees to the disk
-const STAR_NODE = (-76.6 * Math.PI) / 180;
+export const STAR_RADIUS = 6.78;
+export const STAR_TILT = Math.asin(2 / STAR_RADIUS); // its orbit is tilted about 17 degrees to the disk
+export const STAR_NODE = (-76.6 * Math.PI) / 180;
 const STAR_START = Math.PI / 2;
 /** Radians per far-away second: one orbit in about 43 hours, at 0.29 c. */
 const STAR_RATE = orbitRate(STAR_RADIUS) / RS_SECONDS;

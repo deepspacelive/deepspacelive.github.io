@@ -2,7 +2,7 @@
 
 Procedural, cinematic deep-space scenes for the web, built as a live wallpaper. The first subject is a black hole; more imagined
 objects are meant to follow. The picture is generated in shaders, with no textures or models, and the build is a single self-contained
-`index.html` (~310 kB) that any web-wallpaper host can load.
+`index.html` (~380 kB) that any web-wallpaper host can load.
 
 The picture is framed as what an observer craft in orbit round its subject sees. Its
 other instruments can be put on screen instead of the photograph, and a card shows
@@ -113,6 +113,13 @@ behind them. From SLV-2, SLV-1 shows as a glint on the inner orbit with a marker
 follows it when it is in frame. The star, Vesper, carries a marker with its name
 in either craft's picture whenever it is above the disk and clear of the hole.
 
+The setting is written up in the page itself, as two sheets of notes that lead to each
+other. **The system** opens from the mark in the title bar: the hole, the disk, Vesper,
+how the page keeps time, which parts are physics and which are picture, and a plan of the
+system to scale with every body where it is now. **Kestrel** opens from `Design notes` on
+the card: how the craft is built and flown, what it carries, and the real craft each idea
+is borrowed from.
+
 The card along the bottom left reads everything off the camera and the scene:
 
 - **Craft and orbit plan** — an isometric drawing of the craft, and a plan of its orbit
@@ -130,7 +137,7 @@ The card along the bottom left reads everything off the camera and the scene:
   what the two whiskers on the craft's mast pick up.
 
 The orbits run on the real clock. The hole is taken to weigh a hundred million suns,
-which makes it about two astronomical units across, and each craft's place on its
+which makes its radius about two astronomical units, and each craft's place on its
 orbit is worked out from the time since deployment (6 December 2026, 03:40 UTC) with
 nothing sped up: one orbit takes about 72 hours for SLV-1 and 99 for SLV-2, and the
 sky turns behind the picture at that rate, 4 to 5 degrees an hour. Everyone who opens

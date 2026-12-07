@@ -1,5 +1,5 @@
 import { stationRange, type CameraState, type ShotMode } from './scene/camera';
-import { createDossier } from './dossier';
+import { notes } from './notes';
 import { createCraftView } from './craft3d';
 import { clockRate, CRAFT_RADIUS, missionSeconds, nextCrossing, orbitPeriod, orbitSpeed, RS_SECONDS } from './scene/orbit';
 
@@ -105,7 +105,7 @@ export class Probe {
       '<span class="name">Kestrel</span><button type="button" class="notes label">Design notes</button><span class="label unit"></span>' +
       `<button type="button" class="fold label"><svg xmlns="${NS}" viewBox="-5 -3 10 6" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M-3.5 1.5 0 -1.5 3.5 1.5"/></svg></button>`;
     this.unit = head.querySelector('.unit') as HTMLElement;
-    const dossier = createDossier();
+    const dossier = notes().craft;
     head.querySelector('.notes')!.addEventListener('click', () => dossier.open());
     // The card folds down to its head. On a small screen it would cover the
     // picture, so it starts folded there; the choice, once made, is kept.

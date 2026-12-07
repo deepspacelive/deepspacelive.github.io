@@ -50,14 +50,22 @@ export class Brand {
     private readonly host: HTMLElement,
     pick: (shot: ShotMode) => void,
     pickView: (view: ViewName) => void,
+    about: () => void,
   ) {
     // The wordmark's face travels inside the page: wallpaper hosts run offline.
     const face = new FontFace('Space Grotesk', `url(${groteskUrl}) format('woff2')`, { weight: '300' });
     document.fonts.add(face);
     void face.load().catch(() => undefined); // the fallback stack is close enough
 
-    const logo = document.createElement('div');
+    // The mark stands for what the page is observing, so it is also the way to the notes on it.
+    const logo = document.createElement('button');
+    logo.type = 'button';
     logo.className = 'logo';
+    logo.title = 'About this system';
+    logo.addEventListener('click', () => {
+      about();
+      logo.blur();
+    });
     logo.innerHTML = `${MARK_SVG}<span class="word">deepspace<b>live</b></span>`;
     const nav = document.createElement('nav');
     nav.setAttribute('aria-label', 'Camera framing');

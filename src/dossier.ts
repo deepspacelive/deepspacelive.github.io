@@ -1,4 +1,5 @@
 import { createCraftView } from './craft3d';
+import { createSheet, entries as list, type Sheet } from './sheet';
 import { CRAFT_RADIUS, clockRate, orbitPeriod, orbitSpeed, RS_SECONDS } from './scene/orbit';
 
 /** How the craft is put together, from the side the heat comes from to the side it leaves by. */
@@ -82,6 +83,9 @@ function fleet(): string {
   );
 }
 
+const NOTE =
+  '<p class="note">What is invented: a tile that stays a mirror at 2300 K, about a third beyond what the best real refractories bear; and a place above the disk to hold it in. The tide, for once, is no trouble: a hole this heavy pulls on the two ends of a four-metre craft less than a billionth of a gravity apart. The heat figures are worked from the disk this page draws (6000 K at its inner edge) and are rough.</p></section>';
+
 /**
  * The craft's design notes, as a sheet laid over the picture. It tells the
  * setting behind the card: how the craft is built, how it is flown, and which
@@ -89,43 +93,27 @@ function fleet(): string {
  * The drawing at its head is the card's craft again, this time as a model
  * that can be turned by dragging.
  */
-export function createDossier(): { open(): void } {
-  const list = (rows: [string, string][]): string => rows.map(([name, text]) => `<div><dt>${name}</dt><dd>${text}</dd></div>`).join('');
-
-  const dialog = document.createElement('dialog');
-  dialog.id = 'dossier';
-  dialog.innerHTML =
-    '<header><div><h2>Kestrel</h2><p class="label">Observer craft · design notes</p></div>' +
-    '<button type="button" class="close label" aria-label="Close">Close</button></header>' +
-    '<div class="body">' +
-    '<div class="lead"><figure><figcaption class="label">Drag · scroll to zoom · double-click resets</figcaption></figure>' +
-    '<div><p>A ball of small mirror tiles, four metres across. A belt round its middle carries two cameras that look at the hole and an engine at each end of its line of flight; a flat cap sunk into its top looks at the black sky; and one spar rises from the cap. Nothing on it unfolds.</p>' +
-    '<p>It is built round one number. Just above the disk, about three million watts fall on every square metre that faces down, some two thousand times full sunlight at the Earth, and they come from the whole floor at once, not from one point. Nothing that is not mirror may be shown to that, nothing bigger than a hand may look at it, and no screen held out on one side can keep it off. So the craft is closed all round and open only upward.</p>' +
-    '<p>Two were built, and both fly low over the disk. They are drawn held above it, which no real orbit allows: an orbit lies in a plane through the hole, and a craft above the disk now would have to go down through the gas half an orbit later. Neither hovers, since nothing could at this range: each one orbits, and the picture on this page is drawn from its moving seat, so the hole stands still and the sky turns.</p>' +
-    `${fleet()}</div></div>` +
-    `<section><h3 class="label">How it is built</h3><dl class="parts">${list(PARTS)}</dl></section>` +
-    `<section><h3 class="label">How it is flown</h3><dl class="parts">${list(FLYING)}</dl></section>` +
-    '<section><h3 class="label">What it carries</h3><table class="payload"><tbody>' +
-    PAYLOAD.map(([code, name, what, shown]) => `<tr><th>${code}</th><td><b>${name}</b>${what}</td><td class="label">${shown}</td></tr>`).join('') +
-    '</tbody></table></section>' +
-    '<section><h3 class="label">Lineage</h3><p>No craft like this has flown, and none has been near a black hole. But almost every part of it has a real ancestor.</p>' +
-    `<dl class="parts">${list(LINEAGE)}</dl>` +
-    '<p class="note">What is invented: a tile that stays a mirror at 2300 K, about a third beyond what the best real refractories bear; and a body surviving the tide and a fifth of the speed of light this close in. The heat figures are worked from the disk this page draws (6000 K at its inner edge) and are rough.</p></section>' +
-    `<section><h3 class="label">Specification</h3><dl class="spec">${list(SPEC)}</dl></section>` +
-    '</div>';
-  dialog.querySelector('figure')!.prepend(createCraftView().canvas);
-  document.body.append(dialog);
-
-  dialog.querySelector('.close')!.addEventListener('click', () => dialog.close());
-  // A click on the dimmed surround, outside the sheet itself, closes it.
-  dialog.addEventListener('click', (e) => {
-    if (e.target === dialog) dialog.close();
+export function createDossier(system: () => void): Sheet {
+  const sheet = createSheet({
+    title: 'Kestrel',
+    sub: 'Observer craft · design notes',
+    other: { label: 'The system', open: system },
+    body:
+      '<div class="lead"><figure><figcaption class="label">Drag · scroll to zoom · double-click resets</figcaption></figure>' +
+      '<div><p>A ball of small mirror tiles, four metres across. A belt round its middle carries two cameras that look at the hole and an engine at each end of its line of flight; a flat cap sunk into its top looks at the black sky; and one spar rises from the cap. Nothing on it unfolds.</p>' +
+      '<p>It is built round one number. Just above the disk, about three million watts fall on every square metre that faces down, some two thousand times full sunlight at the Earth, and they come from the whole floor at once, not from one point. Nothing that is not mirror may be shown to that, nothing bigger than a hand may look at it, and no screen held out on one side can keep it off. So the craft is closed all round and open only upward.</p>' +
+      '<p>Two were built, and both fly low over the disk. They are drawn held above it, which no real orbit allows: an orbit lies in a plane through the hole, and a craft above the disk now would have to go down through the gas half an orbit later. Neither hovers, since nothing could at this range: each one orbits, and the picture on this page is drawn from its moving seat, so the hole stands still and the sky turns.</p>' +
+      `${fleet()}</div></div>` +
+      `<section><h3 class="label">How it is built</h3><dl class="parts">${list(PARTS)}</dl></section>` +
+      `<section><h3 class="label">How it is flown</h3><dl class="parts">${list(FLYING)}</dl></section>` +
+      '<section><h3 class="label">What it carries</h3><table class="payload"><tbody>' +
+      PAYLOAD.map(([code, name, what, shown]) => `<tr><th>${code}</th><td><b>${name}</b>${what}</td><td class="label">${shown}</td></tr>`).join('') +
+      '</tbody></table></section>' +
+      '<section><h3 class="label">Lineage</h3><p>No craft like this has flown, and none has been near a black hole. But almost every part of it has a real ancestor.</p>' +
+      `<dl class="parts">${list(LINEAGE)}</dl>` +
+      NOTE +
+      `<section><h3 class="label">Specification</h3><dl class="spec">${list(SPEC)}</dl></section>`,
   });
-  return {
-    open: () => {
-      if (dialog.open) return;
-      dialog.showModal();
-      dialog.querySelector('.body')!.scrollTop = 0;
-    },
-  };
+  sheet.dialog.querySelector('figure')!.prepend(createCraftView().canvas);
+  return sheet;
 }
