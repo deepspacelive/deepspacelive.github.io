@@ -8,6 +8,11 @@ import { VIEWS } from '../config';
 import { DynRes } from './dynres';
 import { NebulaBaker } from './nebula';
 import { createNoiseTexture, NOISE_PERIOD } from './noiseTexture';
+import { createCraftLayer, type CraftLayer } from '../craftSolid';
+import { TILT } from '../craft3d';
+
+/** The craft's light against the picture's: set so its lit white parts sit with the middle of the disk. */
+const CRAFT_GAIN = 0.5;
 
 /** HDR canvas API (WebGL drawing buffer storage + tone mapping); not in lib.dom yet. */
 interface HdrCanvasApi {
@@ -223,6 +228,11 @@ export class Renderer {
 
   /** The camera of the last rendered frame. */
   camera: CameraState | null = null;
+  /** Set to look at the craft from outside: where the eye stands round it. Null for the craft's own picture. */
+  chase: { yaw: number; pitch: number; metres: number } | null = null;
+  private craftLayer: CraftLayer | null = null;
+  /** The frame with the craft laid into it, when it is looked at from outside. */
+  private staged: Target | null = null;
 
   get stats(): Stats {
     return {
@@ -278,14 +288,15 @@ export class Renderer {
     this.streakA = createTarget(gl, src.w, src.h, this.formats.bloom);
     this.streakB = createTarget(gl, src.w, src.h, this.formats.bloom);
     this.fringed = createTarget(gl, w, h, this.formats.scene);
+    this.staged = createTarget(gl, w, h, this.formats.scene);
   }
 
   private freeTargets(): void {
     const gl = this.gl;
-    for (const t of [this.sceneTarget, this.streakA, this.streakB, this.fringed, ...this.bloom, ...this.history]) {
+    for (const t of [this.sceneTarget, this.streakA, this.streakB, this.fringed, this.staged, ...this.bloom, ...this.history]) {
       if (t) destroyTarget(gl, t);
     }
-    this.sceneTarget = this.streakA = this.streakB = this.fringed = null;
+    this.sceneTarget = this.streakA = this.streakB = this.fringed = this.staged = null;
     this.history = [];
     this.bloom = [];
     // A reading in flight belongs to the targets just destroyed.
@@ -427,6 +438,41 @@ export class Renderer {
     const phase = still ? this.cfg.phase : LATTICE_PHASE[this.frame % LATTICE_PHASE.length] * temporal;
     const star = starState(mission, this.orbitPhase);
     const cam = (this.camera = computeCamera(time, pointerX, pointerY, this.canvas.width / this.canvas.height, this.cfg.shot, this.cfg.look, this.cfg.zoom, star.pos, craftLift(this.cfg.shot, this.orbitPhase)));
+    // Step outside: the eye stands a few craft-lengths off and looks back at the craft. At the picture's scale
+    // that is no distance at all, so the eye stays where the craft is and only the way it looks changes: turned
+    // by `yaw` about the vertical and tipped by `pitch`.
+    const craftTurn = new Float32Array(9);
+    const craftEye: [number, number, number] = [0, 0, 0];
+    if (this.chase) {
+      const m = cam.mat;
+      // The eye turns about the true vertical, square to the disk. "Ahead" is the way the picture itself looks,
+      // levelled: the craft's cameras are what take the picture, so the bridge that carries them points there.
+      const U = [0, 1, 0];
+      const flat = Math.hypot(m[6], m[8]) || 1;
+      const F = [m[6] / flat, 0, m[8] / flat];
+      const R = [F[1] * U[2] - F[2] * U[1], F[2] * U[0] - F[0] * U[2], F[0] * U[1] - F[1] * U[0]];
+      const cy = Math.cos(this.chase.yaw), sy = Math.sin(this.chase.yaw);
+      const cp = Math.cos(this.chase.pitch), sp = Math.sin(this.chase.pitch);
+      const vf = [0, 1, 2].map((i) => cp * (cy * F[i] + sy * R[i]) - sp * U[i]);
+      const vr = [0, 1, 2].map((i) => -sy * F[i] + cy * R[i]);
+      const vu = [0, 1, 2].map((i) => sp * (cy * F[i] + sy * R[i]) + cp * U[i]);
+      // The craft's own axes, in the picture's: it hangs behind its shield, which faces down at the disk and
+      // leans towards the hole (see TILT in craft3d.ts).
+      const st = Math.sin(TILT), ct = Math.cos(TILT);
+      const axes = [[0, 1, 2].map((i) => st * F[i] - ct * U[i]), [0, 1, 2].map((i) => ct * F[i] + st * U[i]), R];
+      const dot = (a: number[], b: number[]): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+      for (let j = 0; j < 3; j++) {
+        craftTurn[3 * j] = dot(vr, axes[j]);
+        craftTurn[3 * j + 1] = dot(vu, axes[j]);
+        craftTurn[3 * j + 2] = -dot(vf, axes[j]);
+        craftEye[j] = -dot(vf, axes[j]) * this.chase.metres;
+      }
+      for (let i = 0; i < 3; i++) {
+        m[i] = vr[i];
+        m[3 + i] = vu[i];
+        m[6 + i] = vf[i];
+      }
+    }
 
     // The instrument maps are measurements, not photographs: no lens effects on them.
     const view = VIEWS.indexOf(this.cfg.view);
@@ -435,7 +481,10 @@ export class Renderer {
     // The craft the picture is taken from is itself in orbit, going the same
     // way round as the gas, at the speed of its radius.
     let craftVel: [number, number, number] = [0, 0, 0];
-    if (this.cfg.motion && this.cfg.orbit) {
+    // (Not when the craft is looked at from outside. Its speed, a fifth of light's, drags everything in the
+    // picture a dozen degrees towards the way it is going: the hole is then not where the craft's bridge points,
+    // nor the disk square under its shield, and the craft looks askew against its own surroundings.)
+    if (this.cfg.motion && this.cfg.orbit && !this.chase) {
       const flat = Math.hypot(cam.pos[0], cam.pos[2]);
       const v = orbitSpeed(CRAFT_RADIUS[this.cfg.shot]);
       craftVel = [(-cam.pos[2] / flat) * v, 0, (cam.pos[0] / flat) * v];
@@ -603,9 +652,21 @@ export class Renderer {
     this.draw(sceneT);
     this.historyValid = true;
 
+    // --- the craft, when it is looked at from outside. It goes into the frame as light, before the lens and
+    // the film, so that everything after this falls on the craft and the picture alike. The accumulated frame
+    // itself stays clean: it is next frame's history.
+    let shown = sceneT;
+    // (Development builds only, for now: a release build leaves the craft's model out altogether.)
+    if (import.meta.env.DEV && this.chase && this.staged) {
+      this.craftLayer ??= createCraftLayer(gl, this.formats.scene);
+      this.craftLayer.lay({ turn: craftTurn, eye: craftEye, metres: this.chase.metres, tanFov: cam.tanFov, craft: this.cfg.shot === 'arc' ? 1 : 2, time: (performance.now() / 1000) % 3600 }, sceneT, this.staged, CRAFT_GAIN);
+      gl.bindVertexArray(this.vao);
+      shown = this.staged;
+    }
+
     // --- bloom: progressive downsample, then additive tent upsample
     this.down.use();
-    let src = sceneT;
+    let src = shown;
     this.bloom.forEach((dst, i) => {
       this.down.tex('uTex', 0, gl.TEXTURE_2D, src.tex).f2('uTexel', 1 / src.w, 1 / src.h).f1('uKaris', i === 0 ? 1 : 0);
       this.draw(dst);
@@ -632,11 +693,11 @@ export class Renderer {
     // --- the lens's colour fringes, at scene resolution. The accumulated
     // frame itself stays clean: it is next frame's history.
     const chroma = mapView ? 0 : this.cfg.chroma;
-    let graded = sceneT;
+    let graded = shown;
     if (chroma > 0 && this.fringed) {
       this.fringe
         .use()
-        .tex('uTex', 0, gl.TEXTURE_2D, sceneT.tex)
+        .tex('uTex', 0, gl.TEXTURE_2D, shown.tex)
         .f1('uAspect', this.canvas.width / this.canvas.height)
         .f1('uChroma', chroma);
       this.draw(this.fringed);
@@ -732,6 +793,8 @@ export class Renderer {
     const gl = this.gl;
     this.freeTargets();
     this.baker.dispose();
+    this.craftLayer?.dispose();
+    this.craftLayer = null;
     gl.deleteTexture(this.noise);
     for (const p of [this.scene, this.down, this.up, this.streak, this.composite, this.taa]) p.dispose();
     if (this.pendingQuery) gl.deleteQuery(this.pendingQuery);

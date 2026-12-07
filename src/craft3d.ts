@@ -1,177 +1,152 @@
 /**
- * The craft as a line drawing that can be turned by hand.
+ * The observer craft, Kestrel: its shape, and a line drawing of it that can be turned by dragging.
  *
- * Craft axes, in metres: f forward (toward the hole), l to the side, u up.
- * The sheet lies in the l-u plane at f = 0 and the hull runs through its
- * centre, which is what makes hidden lines cheap: the sheet splits the craft
- * into a forward half and an aft half, so whichever half faces away is drawn
- * first, then the sheet, then the half that faces the viewer. Within a half
- * the hull is a convex prism, drawn after whatever lies behind the axis and
- * before whatever lies in front of it.
+ * The shape, and why. The heat is the disk: a glowing floor under the craft that fills everything below the
+ * horizon, with the hole's bright arc standing up to twenty-five degrees above the horizon ahead. The only
+ * cold there is, is the sky overhead. No screen held out on one side keeps a craft cold above such a floor:
+ * the craft has to be closed against everything below it and open to the sky. So it is one rigid body, cut
+ * like a gem. Below its widest line it is all mirror, flat plates of refractory that send the light back;
+ * above, a flat table looks at the black sky and sheds the craft's heat into it. Nothing unfolds: it flies
+ * exactly as it was carried.
+ *
+ * Coordinates are the craft's own, in metres: f towards the heat, l towards the hole, u to the craft's right,
+ * the way it travels. The craft's axis leans fifteen degrees towards the hole, so that its widest line, the
+ * girdle, rises fifteen degrees ahead and falls fifteen astern: the hot arc ahead and the last of the disk
+ * astern then both stand no more than ten degrees above it.
  */
 
-type V3 = [number, number, number]; // f, l, u
+export type V3 = [number, number, number]; // f, l, u
 type P2 = [number, number];
 
-const HUB = 1.54;
-const COLLAR = 1.85;
-const NOSE = 3.0;
-const AFT = -2.6;
-const THICK = -0.22; // the sheet's back face
-const NOSE_RING = NOSE - 0.35;
-const MAST_COLLAR = -5.6;
-const MAST_TIP = -6.5;
+export const TILT = (15 * Math.PI) / 180;
+/** The line of sight to the hole, in the craft's axes: fifteen degrees below the girdle's plane, on the l side. */
+export const SIGHT: V3 = [Math.sin(TILT), Math.cos(TILT), 0];
+
+/**
+ * The cut. Every ring is six-cornered, with a flat side squarely towards the hole.
+ * - `girdle`: the widest line, a band of upright faces. Corner radius, and half the band's height.
+ * - `mid` and `culet`: the two rings below it. The mirror runs down from the girdle in two tiers of facets
+ *   to a small flat at the bottom, so that light from below strikes every plate at a slant and is thrown
+ *   outwards, not straight back.
+ * - `crown`: the ring above. Six facets slope in from the girdle to it.
+ * - `table`: the flat top, sunk a hand below the crown's edge, in its shade.
+ */
+export const GEM = {
+  girdle: { r: 2.6, half: 0.4 },
+  mid: { r: 1.7, f: 1.5 },
+  culet: { r: 0.45, f: 2.6 },
+  crown: { r: 1.75, h: 1.15 },
+  table: { r: 1.7, h: 0.95 },
+};
 
 const rad = (deg: number): number => (deg * Math.PI) / 180;
-const hex = (r: number, turn = 0): P2[] => [0, 1, 2, 3, 4, 5].map((i) => [r * Math.cos(rad(turn + 60 * i)), r * Math.sin(rad(turn + 60 * i))]);
-const at = (f: number, p: P2): V3 => [f, p[0], p[1]];
-
-const HULL = hex(HUB);
-const OUTER = hex(7.0, 30);
-const RIM = 7.0 * Math.cos(rad(30)); // centre to the middle of a rim edge
-
-// The fold is a wrapping fold: the way a flat membrane goes round a hub
-// without stretching (Guest and Pellegrino, 1992). It is worked out from the
-// stowed state backwards. Stowed, the sheet lies against the hull's six sides,
-// so unrolling those sides gives a flat strip in which the sheet is simply
-// folded flat. Each side of the hull has a frame: x along the side, w outward.
-const SIDE = HUB;                     // a regular hexagon's side equals its corner radius
-const T30 = Math.tan(rad(30));
-const T60 = Math.tan(rad(60));
-/** Height of the stowed band. The deepest point of a panel lies 3.05 m from its side, so one cross-fold halves it. */
-const BAND = 1.53;
-const frame = (i: number): { o: P2; ex: P2; out: P2 } => {
-  const th = rad(120 + 60 * i);
-  return { o: HULL[((i % 6) + 6) % 6], ex: [Math.cos(th), Math.sin(th)], out: [Math.sin(th), -Math.cos(th)] };
-};
-const along = (p: P2, d: P2, t: number): P2 => [p[0] + d[0] * t, p[1] + d[1] * t];
-/** Where a ray from p along d leaves the sheet. */
-const toRim = (p: P2, d: P2): P2 => {
-  let t = Infinity;
-  for (let k = 0; k < 6; k++) {
-    const n: P2 = [Math.cos(rad(60 * k)), Math.sin(rad(60 * k))];
-    const nd = n[0] * d[0] + n[1] * d[1];
-    if (nd > 1e-9) t = Math.min(t, (RIM - n[0] * p[0] - n[1] * p[1]) / nd);
-  }
-  return along(p, d, t);
-};
-// From every corner of the hull: one crease running on along the hull's side
-// (a mountain), and one thirty degrees round from it (a valley). The valley
-// carries one joint, where the two cross-folds that double the sheet back meet
-// it at equal angles, like a ray off a mirror. Three folds one way and one
-// the other at that joint, and opposite angles summing to a half turn, are
-// what let it fold flat.
-const MOUNTAIN: [P2, P2][] = [];
-const VALLEY: [P2, P2][] = [];
-for (let i = 0; i < 6; i++) {
-  const { o, ex, out } = frame(i);
-  const prev = frame(i - 1).ex;
-  const valley: P2 = [ex[0] * Math.cos(rad(30)) + out[0] * 0.5, ex[1] * Math.cos(rad(30)) + out[1] * 0.5];
-  const joint = along(o, valley, 2 * BAND);
-  MOUNTAIN.push([along(o, ex, SIDE), toRim(along(o, ex, SIDE), ex)]);
-  MOUNTAIN.push([joint, toRim(joint, ex)]);
-  VALLEY.push([o, toRim(o, valley)]);
-  VALLEY.push([joint, toRim(joint, prev)]);
-}
-
-/** Keeps the part of a polygon where n . p <= c. */
-const clip = (poly: P2[], n: P2, c: number): P2[] => {
-  const res: P2[] = [];
-  for (let k = 0; k < poly.length; k++) {
-    const a = poly[k];
-    const b = poly[(k + 1) % poly.length];
-    const da = n[0] * a[0] + n[1] * a[1] - c;
-    const db = n[0] * b[0] + n[1] * b[1] - c;
-    if (da <= 0) res.push(a);
-    if (da * db < 0) res.push(along(a, [b[0] - a[0], b[1] - a[1]], da / (da - db)));
-  }
-  return res;
+const ringAt = (r: number, f: number): V3[] => [0, 1, 2, 3, 4, 5].map((i): V3 => [f, r * Math.cos(rad(30 + 60 * i)), r * Math.sin(rad(30 + 60 * i))]);
+const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = (a: V3): V3 => {
+  const n = Math.hypot(...a) || 1;
+  return [a[0] / n, a[1] / n, a[2] / n];
 };
 
-/** One flat piece of the stowed sheet, lying against one side of the hull. */
-interface Piece {
-  side: number;    // which side of the hull it lies against
-  layer: number;   // how many layers lie between it and the hull
+export type FacetKind = 'culet' | 'pavilion' | 'girdle' | 'crown' | 'rim' | 'table';
+/** One flat face of the craft: its corners (anticlockwise seen from outside), which way it faces, and which side it is on. */
+export interface Facet {
+  kind: FacetKind;
+  /** Sixths of a turn round from the side towards the hole (-1 for the two flats on the axis). */
+  side: number;
+  /** For the pavilion: 0 is the tier next to the girdle, 1 the tier next to the culet. */
+  tier: number;
   pts: V3[];
+  n: V3;
 }
-const LAYERS = 12;       // layers in one thickness of the wound sheet, at most
-const PITCH = 0.011;     // metres from one layer to the next: 3.6 m across the wound band
-const PIECES: Piece[] = [];
-for (let i = 0; i < 6; i++) {
-  const { o, ex, out } = frame(i);
-  // The sheet's outline in this side's frame.
-  const rim = OUTER.map((p): P2 => [(p[0] - o[0]) * ex[0] + (p[1] - o[1]) * ex[1], (p[0] - o[0]) * out[0] + (p[1] - o[1]) * out[1]]);
-  // The panel hangs from this side: the wedge between the side's own line and the valley.
-  const panel = clip(clip(rim, [0, -1], 0), [-T30, 1], 0);
-  // The pleat next to it is folded back over the panel, about the valley.
-  const pleat = clip(clip(rim, [T30, -1], 0), [-T60, 1], 0).map(([x, w]): P2 => {
-    const r = Math.hypot(x, w);
-    const psi = rad(60) - Math.atan2(w, x);
-    return [r * Math.cos(psi), r * Math.sin(psi)];
-  });
-  [panel, pleat].forEach((shape, kind) => {
-    for (let level = 0; level < 2; level++) {
-      const band = clip(clip(shape, [0, -1], -level * BAND), [0, 1], (level + 1) * BAND);
-      for (let m = 0; m < 6; m++) {
-        const part = clip(clip(band, [-1, 0], -m * SIDE), [1, 0], (m + 1) * SIDE);
-        if (part.length < 3) continue;
-        const side = (i + m) % 6;
-        const f = frame(side);
-        // Each side a panel passes, it rides over the panel and pleat rooted
-        // there; the doubled-back half lies outside all of that, in reverse order.
-        const inner = 2 * m + kind;
-        const layer = level === 0 ? inner : 2 * LAYERS - 1 - inner;
-        const off = 0.03 + PITCH * layer;
-        PIECES.push({
-          side,
-          layer,
-          pts: part.map(([x, w]): V3 => {
-            const lu = along(along(f.o, f.ex, x - m * SIDE), f.out, off);
-            return [level === 0 ? -w : w - 2 * BAND, lu[0], lu[1]];
-          }),
-        });
-      }
+
+/** Every face of the craft. */
+export function gem(): Facet[] {
+  const g = GEM;
+  const culet = ringAt(g.culet.r, g.culet.f), mid = ringAt(g.mid.r, g.mid.f);
+  const low = ringAt(g.girdle.r, g.girdle.half), high = ringAt(g.girdle.r, -g.girdle.half);
+  const crown = ringAt(g.crown.r, -g.crown.h), table = ringAt(g.table.r, -g.table.h);
+  const out: Facet[] = [];
+  const add = (kind: FacetKind, side: number, tier: number, pts: V3[], towards: V3): void => {
+    let n = unit(cross(sub(pts[1], pts[0]), sub(pts[2], pts[0])));
+    if (n[0] * towards[0] + n[1] * towards[1] + n[2] * towards[2] < 0) {
+      pts = pts.slice().reverse();
+      n = [-n[0], -n[1], -n[2]];
     }
-  });
+    out.push({ kind, side, tier, pts, n });
+  };
+  for (let i = 0; i < 6; i++) {
+    // The face towards 60 i degrees lies between the corners either side of it.
+    const a = (i + 5) % 6, b = i;
+    const away: V3 = [0, Math.cos(rad(60 * i)), Math.sin(rad(60 * i))];
+    add('pavilion', i, 1, [culet[a], culet[b], mid[b], mid[a]], away);
+    add('pavilion', i, 0, [mid[a], mid[b], low[b], low[a]], away);
+    add('girdle', i, 0, [low[a], low[b], high[b], high[a]], away);
+    add('crown', i, 0, [high[a], high[b], crown[b], crown[a]], away);
+    // The inside of the crown's edge, down to the table: it faces the axis.
+    add('rim', i, 0, [crown[a], crown[b], table[b], table[a]], [-0.2, -away[1], -away[2]]);
+  }
+  add('culet', -1, 0, culet, [1, 0, 0]);
+  add('table', -1, 0, table, [-1, 0, 0]);
+  return out;
 }
 
+/** From the axis to the middle of a girdle face. */
+export const FLAT = GEM.girdle.r * Math.cos(rad(30));
+/**
+ * The two cameras look out through the girdle face towards the hole. The narrow-angle camera is a half-metre
+ * telescope inside the craft, behind a gold window that throws the heat back and passes the narrow band the
+ * picture is made in. The wide camera is a port a hand across: this close, a lens any bigger would only be a
+ * way of letting heat in. Where each window is on that face (along u, and along f), and its radius.
+ */
+export const WINDOWS = { nac: { u: 0.42, f: -0.02, r: 0.3 }, wfi: { u: -0.5, f: -0.02, r: 0.07 } };
+/**
+ * Two ion engines, one set into each of the girdle's two corners that lie along the orbit: one pushes each
+ * way, which is the only way an orbit is trimmed. Low in the girdle the push goes through the craft's middle,
+ * so firing turns nothing; a few degrees of swivel take up the rest. How far out along u the back of each
+ * bell is, how far below the girdle's middle, and which way it fires.
+ */
+export const ENGINES: { u: number; f: number; way: number }[] = [{ u: 2.46, f: 0.08, way: 1 }, { u: 2.46, f: 0.08, way: -1 }];
+/**
+ * Small jets, in two rings. Six clusters stand at the corners of the crown's edge, on the cold side; four more
+ * are let into the girdle's corners that the engines do not have, where the craft is widest. A push on one
+ * ring against a push on the other turns the craft without moving it. The crown ring, the angle of its first
+ * corner, and the angles of the girdle's four.
+ */
+export const JETS = { r: GEM.crown.r, h: GEM.crown.h, turn: 30, girdle: [30, 150, 210, 330] };
+/** The mast: a fixed spar at the back of the table. Where it stands, and how long it is. */
+export const MAST = { l: -1.05, length: 1.6 };
 
-/** The view the card's drawing uses: from ahead, above and to one side. */
-const HOME = { yaw: rad(45), pitch: rad(35.26) };
-
-export function createCraftView(): { canvas: HTMLCanvasElement; setStowed(stowed: boolean): void } {
+/** The craft's line drawing. `still`: a fixed drawing, for the card; otherwise it turns by dragging. */
+export function createCraftView(still = false): { canvas: HTMLCanvasElement } {
   const canvas = document.createElement('canvas');
   canvas.className = 'craft3d';
   const ctx = canvas.getContext('2d')!;
-  let yaw = HOME.yaw;
-  let pitch = HOME.pitch;
-  let size = 0;
-  let scale = 1;
-  let line = 1;   // device pixels per unit of line width
-  // Zoom, and where the craft's centre sits from the middle of the canvas, in device pixels.
-  let zoom = 1;
-  let panX = 0;
-  let panY = 0;
-  let stowed = false;
+  const HOME = { yaw: rad(38), pitch: rad(24) };
+  let yaw = HOME.yaw, pitch = HOME.pitch;
+  let size = 0, scale = 1, line = 1, zoom = 1, panX = 0, panY = 0;
 
   const css = getComputedStyle(document.documentElement);
   const accent = css.getPropertyValue('--hud-accent').trim() || '#d9b48a';
   const ink = (alpha: number): string => `rgba(236, 231, 222, ${alpha})`;
-  const LINE = ink(0.62);
-  const FAINT = ink(0.34);
+  const LINE = ink(0.62), FAINT = ink(0.3);
 
-  // Rotation, then a straight-on projection. z grows toward the viewer.
+  // The craft is drawn the way it flies: its table up the page, and the side towards the hole coming out
+  // towards the reader. Rotation, then a straight-on projection: z grows toward the viewer.
   let cy = 1, sy = 0, cp = 1, sp = 0;
   const turn = (v: V3): V3 => {
-    const x = v[1] * cy - v[0] * sy;
-    const z = v[1] * sy + v[0] * cy;
-    return [x, v[2] * cp - z * sp, v[2] * sp + z * cp];
+    const fwd = v[1], left = -v[2], up = -v[0];
+    const x = left * cy - fwd * sy;
+    const z = left * sy + fwd * cy;
+    return [x, up * cp - z * sp, up * sp + z * cp];
   };
+  const CENTRE: V3 = [0.2, 0, 0];
   const px = (v: V3): P2 => {
-    const t = turn(v);
-    return [size / 2 + panX + t[0] * scale, size / 2 + panY - t[1] * scale];
+    const t = turn(v), c = turn(CENTRE);
+    return [size / 2 + panX + (t[0] - c[0]) * scale, size / 2 + panY - (t[1] - c[1]) * scale];
   };
   const depth = (v: V3): number => turn(v)[2];
+  const faces = (n: V3): boolean => turn(n)[2] > 0;
 
   const path = (pts: V3[], close: boolean): void => {
     ctx.beginPath();
@@ -182,27 +157,25 @@ export function createCraftView(): { canvas: HTMLCanvasElement; setStowed(stowed
     });
     if (close) ctx.closePath();
   };
-  const stroke = (pts: V3[], style = LINE, width = 1.3, close = false, dash: number[] = []): void => {
+  const stroke = (pts: V3[], style = LINE, width = 1.3, close = false): void => {
     path(pts, close);
-    ctx.setLineDash(dash.map((d) => d * scale * 0.06));
     ctx.strokeStyle = style;
     ctx.lineWidth = width * line;
     ctx.stroke();
-    ctx.setLineDash([]);
   };
   /** Paints a face dark enough to hide what is behind it, then tints it. */
-  const face = (pts: V3[], cover: number, tint: number): void => {
+  const fill = (pts: V3[], cover: number, tint: number): void => {
     path(pts, true);
     ctx.fillStyle = `rgba(13, 14, 16, ${cover})`;
     ctx.fill();
     ctx.fillStyle = ink(tint);
     ctx.fill();
   };
-  const circle = (centre: V3, r: number, style = LINE, fill = false): void => {
+  const circle = (centre: V3, r: number, style = LINE, solid = false): void => {
     const [x, y] = px(centre);
     ctx.beginPath();
     ctx.arc(x, y, r * scale, 0, Math.PI * 2);
-    if (fill) {
+    if (solid) {
       ctx.fillStyle = 'rgba(13, 14, 16, 0.95)';
       ctx.fill();
     }
@@ -210,277 +183,161 @@ export function createCraftView(): { canvas: HTMLCanvasElement; setStowed(stowed
     ctx.lineWidth = 1.1 * line;
     ctx.stroke();
   };
-  /**
-   * A round part lying along the craft's axis direction, from station f0 to
-   * f1, centred l, u off the axis: a cylinder, or a cone when the radii
-   * differ. Returns whether its f1 end is the one facing the viewer.
-   */
-  const tube = (f0: number, f1: number, r0: number, r1: number, l = 0, u = 0): boolean => {
-    // Its outline runs along the two lines where the surface turns away from the eye.
-    const vl = turn([0, 1, 0])[2];
-    const vu = turn([0, 0, 1])[2];
-    const n = Math.hypot(vl, vu) || 1;
-    const sl = -vu / n;
-    const su = vl / n;
-    const ring = (f: number, r: number): V3[] => hoop(f, r, 20).map((p): V3 => [p[0], p[1] + l, p[2] + u]);
-    const end1Near = depth([f1, l, u]) > depth([f0, l, u]);
-    const far = end1Near ? ring(f0, r0) : ring(f1, r1);
-    const near = end1Near ? ring(f1, r1) : ring(f0, r0);
-    face(far, 0.95, 0.1);
-    stroke(far, LINE, 1, true);
-    const side = (k: number): V3[] => [[f0, l + k * sl * r0, u + k * su * r0], [f1, l + k * sl * r1, u + k * su * r1]];
-    face([...side(1), ...side(-1).reverse()], 0.95, 0.1);
-    stroke(side(1), LINE, 1);
-    stroke(side(-1), LINE, 1);
-    face(near, 0.95, 0.1);
-    stroke(near, LINE, 1, true);
-    return end1Near;
+  /** A round outline lying in a face: drawn as the ellipse it is seen as. */
+  const disc = (centre: V3, a: V3, b: V3, r: number, style = LINE, solid = false): void => {
+    const pts: V3[] = [];
+    for (let k = 0; k < 28; k++) {
+      const c = Math.cos((2 * Math.PI * k) / 28) * r, s = Math.sin((2 * Math.PI * k) / 28) * r;
+      pts.push([centre[0] + a[0] * c + b[0] * s, centre[1] + a[1] * c + b[1] * s, centre[2] + a[2] * c + b[2] * s]);
+    }
+    if (solid) {
+      path(pts, true);
+      ctx.fillStyle = 'rgba(13, 14, 16, 0.95)';
+      ctx.fill();
+    }
+    stroke(pts, style, 1.1, true);
   };
-  /** A circle standing square to the craft's axis at station f. */
-  const hoop = (f: number, r: number, n = 36): V3[] => Array.from({ length: n }, (_, k) => [f, r * Math.cos((2 * Math.PI * k) / n), r * Math.sin((2 * Math.PI * k) / n)] as V3);
-
-  /** One stretch of the hull, f0 to f1 (f1 being the free end), with what sits on it. */
-  const hull = (f0: number, f1: number, bands: number[], endFaces: boolean, onEnd: () => void, onSides: (visible: boolean[]) => void): void => {
-    const visible: boolean[] = [];
-    for (let i = 0; i < 6; i++) {
-      const a = HULL[i];
-      const b = HULL[(i + 1) % 6];
-      // Outward normal of this side, in the l-u plane.
-      const n = turn([0, a[0] + b[0], a[1] + b[1]]);
-      visible.push(n[2] > 0);
-      if (!visible[i]) continue;
-      face([at(f0, a), at(f0, b), at(f1, b), at(f1, a)], 0.95, 0.1);
-      stroke([at(f0, a), at(f1, a), at(f1, b), at(f0, b)]);
-      for (const f of bands) stroke([at(f, a), at(f, b)], FAINT, 1);
-    }
-    onSides(visible);
-    if (endFaces) {
-      face(HULL.map((p) => at(f1, p)), 0.95, 0.1);
-      stroke(HULL.map((p) => at(f1, p)), LINE, 1.3, true);
-      onEnd();
-    }
+  /** A round bar or bell from a to b: its outline, and its ends. */
+  const rod = (a: V3, b: V3, ra: number, rb = ra): void => {
+    const [ax, ay] = px(a), [bx, by] = px(b);
+    const len = Math.hypot(bx - ax, by - ay) || 1;
+    const nx = -(by - ay) / len, ny = (bx - ax) / len;
+    const far = depth(a) < depth(b);
+    circle(far ? a : b, far ? ra : rb, LINE, true);
+    ctx.beginPath();
+    ctx.moveTo(ax + nx * ra * scale, ay + ny * ra * scale);
+    ctx.lineTo(bx + nx * rb * scale, by + ny * rb * scale);
+    ctx.lineTo(bx - nx * rb * scale, by - ny * rb * scale);
+    ctx.lineTo(ax - nx * ra * scale, ay - ny * ra * scale);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(13, 14, 16, 0.95)';
+    ctx.fill();
+    ctx.fillStyle = ink(0.1);
+    ctx.fill();
+    ctx.strokeStyle = LINE;
+    ctx.lineWidth = 1 * line;
+    ctx.stroke();
+    circle(far ? b : a, far ? rb : ra, LINE, true);
   };
 
-  /** A small box on the hull's top face: a star tracker. */
-  const tracker = (l: number): void => {
-    const w = 0.16;
-    const u0 = HUB * Math.cos(rad(30));
-    const corner = (df: number, dl: number, du: number): V3 => [1.5 + df + (du > 0 ? 0.1 : 0), l + dl, u0 + du];
-    const quads: V3[][] = [
-      [corner(w, -w, 0), corner(w, w, 0), corner(w, w, 0.34), corner(w, -w, 0.34)],
-      [corner(-w, -w, 0), corner(-w, w, 0), corner(-w, w, 0.34), corner(-w, -w, 0.34)],
-      [corner(w, w, 0), corner(-w, w, 0), corner(-w, w, 0.34), corner(w, w, 0.34)],
-      [corner(w, -w, 0), corner(-w, -w, 0), corner(-w, -w, 0.34), corner(w, -w, 0.34)],
-      [corner(w, -w, 0.34), corner(w, w, 0.34), corner(-w, w, 0.34), corner(-w, -w, 0.34)],
-    ];
-    // Far faces first; the box is convex, so that is all the sorting it needs.
-    const mid = (q: V3[]): number => q.reduce((s, p) => s + depth(p), 0) / q.length;
-    for (const q of quads.sort((a, b) => mid(a) - mid(b))) {
-      face(q, 0.95, 0.1);
-      stroke(q, LINE, 1, true);
-    }
+  /** A circle about the u axis, as the points of the ellipse it is seen as. */
+  const round = (centre: V3, r: number): V3[] => {
+    const pts: V3[] = [];
+    for (let k = 0; k < 28; k++) pts.push([centre[0] + Math.cos((2 * Math.PI * k) / 28) * r, centre[1] + Math.sin((2 * Math.PI * k) / 28) * r, centre[2]]);
+    return pts;
   };
-
-  const fore = (facing: boolean): void => {
-    const stays = OUTER.map((corner, i): [V3, V3] => [at(0, corner), at(NOSE_RING, [HULL[i][0] * 1.06, HULL[i][1] * 1.06])]);
-    const axisZ = depth([NOSE_RING / 2, 0, 0]);
-    const near = (s: [V3, V3]): boolean => (depth(s[0]) + depth(s[1])) / 2 > axisZ;
-    if (!stowed) for (const s of stays) if (!near(s)) stroke(s, FAINT, 1);
-    const top = turn([0, 0, 1])[2] > 0;
-    if (!top) [-0.3, 0.3].forEach(tracker);
-    hull(0, NOSE, [1, 2], facing,
-      () => {
-        // The mouth: a dark well with the baffle rings and the lens down inside it.
-        const mouth = HULL.map((p) => at(NOSE, [p[0] * 0.86, p[1] * 0.86]));
-        path(mouth, true);
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
-        ctx.fill();
-        ctx.save();
-        path(mouth, true);
-        ctx.clip();
-        for (const i of [1, 2, 3]) stroke(hoop(NOSE - 0.28 * i, 1.3 - 0.07 * i), FAINT, 1, true);
-        stroke(hoop(NOSE - 1.1, 1.0), accent, 2.2, true);
-        ctx.restore();
-        stroke(mouth, LINE, 1, true);
-      },
-      (visible) => {
-        // The ring the forward stays are tied to, just behind the mouth.
-        for (let i = 0; i < 6; i++) {
-          if (!visible[i]) continue;
-          const a = HULL[i];
-          const b = HULL[(i + 1) % 6];
-          stroke([at(NOSE_RING, [a[0] * 1.06, a[1] * 1.06]), at(NOSE_RING, [b[0] * 1.06, b[1] * 1.06])], LINE, 2.6);
-        }
-      });
-    if (top) [-0.3, 0.3].forEach(tracker);
-    if (!stowed) for (const s of stays) if (near(s)) stroke(s, FAINT, 1);
-  };
-
-  // Where the six rear stays end: small reels round the collar part-way down the mast.
-  const reel = (i: number): V3 => [MAST_COLLAR, 0.3 * Math.cos(rad(30 + 60 * i)), 0.3 * Math.sin(rad(30 + 60 * i))];
-  const TOP = HUB * Math.cos(rad(30)); // height of the hull's top face
-
-  /** Everything that stands clear of the stern: engines, mast canister, the mast and what it carries. */
-  const sternParts = (): { z: number; draw: () => void }[] => {
-    const parts: { z: number; draw: () => void }[] = [];
-    const add = (centre: V3, draw: () => void): void => void parts.push({ z: depth(centre), draw });
-
-    // Four gimballed ion engines, each with a grid at its mouth and a neutraliser beside it.
-    for (const [l, u] of [[0.8, 0.62], [-0.8, 0.62], [-0.8, -0.62], [0.8, -0.62]]) {
-      add([AFT - 0.4, l, u], () => {
-        const out = Math.hypot(l, u);
-        tube(AFT, AFT - 0.5, 0.045, 0.045, l * (1 + 0.42 / out), u * (1 + 0.42 / out));
-        tube(AFT, AFT - 0.2, 0.17, 0.17, l, u);
-        if (tube(AFT - 0.2, AFT - 0.62, 0.19, 0.31, l, u)) {
-          const ring = (r: number): V3[] => hoop(AFT - 0.62, r, 20).map((p): V3 => [p[0], p[1] + l, p[2] + u]);
-          stroke(ring(0.24), FAINT, 1, true);
-          stroke(ring(0.13), FAINT, 1, true);
-          stroke([[AFT - 0.62, l - 0.31, u], [AFT - 0.62, l + 0.31, u]], FAINT, 1);
-          stroke([[AFT - 0.62, l, u - 0.31], [AFT - 0.62, l, u + 0.31]], FAINT, 1);
-        }
-      });
-    }
-
-    // The can the mast was coiled in, with the two latches that held it shut.
-    add([AFT - 0.4, 0, 0], () => {
-      tube(AFT, AFT - 0.78, 0.36, 0.36);
-      stroke(hoop(AFT - 0.2, 0.36, 20), FAINT, 1, true);
-      for (const k of [1, -1]) stroke([[AFT - 0.5, 0.36 * k, 0], [AFT - 0.62, 0.52 * k, 0], [AFT - 0.86, 0.52 * k, 0], [AFT - 0.78, 0.36 * k, 0]], LINE, 1);
-    });
-
-    // Stowed, the mast is still coiled inside its can.
-    if (stowed) return parts.sort((p, q) => p.z - q.z);
-
-    // The coilable mast: three thin rails, braced bay by bay.
-    const railAt = (f: number, k: number): V3 => [f, 0.15 * Math.cos(rad(90 + 120 * k)), 0.15 * Math.sin(rad(90 + 120 * k))];
-    const boomStart = AFT - 0.78;
-    const boomEnd = MAST_COLLAR + 0.1;
-    const bays = 8;
-    add([(boomStart + boomEnd) / 2, 0, 0], () => {
-      for (let k = 0; k < 3; k++) stroke([railAt(boomStart, k), railAt(boomEnd, k)], LINE, 1);
-      for (let j = 0; j <= bays; j++) {
-        const f = boomStart + ((boomEnd - boomStart) * j) / bays;
-        stroke([railAt(f, 0), railAt(f, 1), railAt(f, 2)], FAINT, 0.8, true);
-        if (j === bays) break;
-        const next = boomStart + ((boomEnd - boomStart) * (j + 1)) / bays;
-        for (let k = 0; k < 3; k++) stroke([railAt(f, k), railAt(next, (k + 1 + (j % 2)) % 3)], FAINT, 0.8);
+  /** A round part lying along u, from a to b: its true outline, and the end that faces the reader. */
+  const tube = (a: V3, b: V3, ra: number, rb: number): void => {
+    const ends = [round(a, ra), round(b, rb)];
+    const pts = ends.flat().map(px).sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+    const side = (o: P2, p: P2, q: P2): number => (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]);
+    const half = (list: P2[]): P2[] => {
+      const h: P2[] = [];
+      for (const p of list) {
+        while (h.length > 1 && side(h[h.length - 2], h[h.length - 1], p) <= 0) h.pop();
+        h.push(p);
       }
-    });
+      h.pop();
+      return h;
+    };
+    const hull = [...half(pts), ...half(pts.slice().reverse())];
+    ctx.beginPath();
+    hull.forEach((p, i) => (i === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1])));
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(13, 14, 16, 0.95)';
+    ctx.fill();
+    ctx.fillStyle = ink(0.1);
+    ctx.fill();
+    ctx.strokeStyle = LINE;
+    ctx.lineWidth = 1 * line;
+    ctx.stroke();
+    stroke(ends[depth(a) > depth(b) ? 0 : 1], LINE, 1, true);
+  };
 
-    // The collar the rear stays are reeled to.
-    add([MAST_COLLAR, 0, 0], () => {
-      tube(MAST_COLLAR + 0.12, MAST_COLLAR - 0.12, 0.2, 0.2);
-      for (let i = 0; i < 6; i++) {
-        stroke([[MAST_COLLAR, 0.2 * Math.cos(rad(30 + 60 * i)), 0.2 * Math.sin(rad(30 + 60 * i))], reel(i)], LINE, 1);
-        circle(reel(i), 0.055, LINE, true);
-      }
-    });
+  const FACETS = gem();
+  const TINT: Record<FacetKind, number> = { culet: 0.03, pavilion: 0.05, girdle: 0.11, crown: 0.08, rim: 0.04, table: 0.14 };
+  const table = -GEM.table.h;
+  /** A place on the table (l, u), a height above it. */
+  const onTable = (l: number, u: number, h = 0): V3 => [table - h, l, u];
 
-    // Past the collar a single rod carries the sensors clear of the craft's own noise:
-    // an amplifier, the two plasma-wave whiskers, and the magnetometer at the very tip.
-    add([MAST_TIP - 0.2, 0, 0], () => {
-      stroke([[MAST_COLLAR - 0.12, 0, 0], [MAST_TIP, 0, 0]]);
-      tube(MAST_TIP, MAST_TIP - 0.34, 0.11, 0.11);
+  /** What stands on the table and the crown, each thing drawn whole. */
+  type Part = { z: number; draw: () => void; low: boolean };
+  /** `low`: set in the girdle, not standing on top, so it is hidden by the body only when it is behind it. */
+  const fittings = (): Part[] => {
+    const parts: Part[] = [];
+    const add = (centre: V3, draw: () => void, low = false): void => void parts.push({ z: depth(centre), draw, low });
+    // The mast, with the magnetometer on an arm, the strobe at its head, and the two whiskers.
+    const foot = onTable(MAST.l, 0), head = onTable(MAST.l, 0, MAST.length);
+    add(onTable(MAST.l, 0, MAST.length / 2), () => {
+      rod(foot, onTable(MAST.l, 0, 0.25), 0.12, 0.06);
+      stroke([onTable(MAST.l, 0, 0.25), head], LINE, 1.6);
+      stroke([onTable(MAST.l, 0, MAST.length * 0.7), onTable(MAST.l, 0.55, MAST.length * 0.7)], LINE, 1);
+      circle(onTable(MAST.l, 0.62, MAST.length * 0.7), 0.08, LINE, true);
       for (const k of [1, -1]) {
-        const tip: V3 = [-7.45, 0.62 * k, 0.5 * k];
-        stroke([[MAST_TIP - 0.17, 0.11 * k, 0], tip], accent, 1.5);
-        circle(tip, 0.045, accent, true);
+        const tip = onTable(MAST.l - 0.6, 1.5 * k, MAST.length + 1.1);
+        stroke([onTable(MAST.l, 0, MAST.length - 0.1), tip], accent, 1.5);
+        circle(tip, 0.04, accent, true);
       }
-      stroke([[MAST_TIP - 0.34, 0, 0], [MAST_TIP - 0.5, 0, 0]]);
-      circle([MAST_TIP - 0.64, 0, 0], 0.14, LINE, true);
+      circle(onTable(MAST.l, 0, MAST.length + 0.06), 0.05, accent, true);
     });
+    // Two star trackers.
+    for (const k of [1, -1]) add(onTable(0.3, 1.1 * k, 0.1), () => rod(onTable(0.3, 1.1 * k), onTable(0.3, 1.1 * k, 0.28), 0.09));
+    // The two engines: a barrel breaking out of the girdle's corner, a bolted ring at its mouth, and the bell
+    // standing out of it. Looked into, the bell narrows to the grid at its throat.
+    for (const e of ENGINES) {
+      const way: V3 = [0, 0, e.way];
+      const on = (d: number): V3 => [e.f, 0, (e.u + d) * e.way];
+      add(on(0.476), () => {
+        tube(on(0.14), on(0.33), 0.27, 0.27);
+        tube(on(0.33), on(0.39), 0.29, 0.29);
+        tube(on(0.39), on(0.476), 0.19, 0.225);
+        if (!faces(way)) return;
+        // Inside: only what shows through the bell's mouth.
+        ctx.save();
+        path(round(on(0.476), 0.21), true);
+        ctx.clip();
+        ctx.fillStyle = 'rgba(13, 14, 16, 0.95)';
+        ctx.fill();
+        stroke(round(on(0.3), 0.15), FAINT, 0.8, true);
+        stroke(round(on(0.17), 0.075), accent, 1.1, true);
+        ctx.restore();
+      }, true);
+    }
+    // The six clusters of small jets, on the corners of the crown's edge.
+    for (let i = 0; i < 6; i++) {
+      const c = Math.cos(rad(JETS.turn + 60 * i)), s = Math.sin(rad(JETS.turn + 60 * i));
+      const at: V3 = [-JETS.h - 0.05, JETS.r * c, JETS.r * s];
+      add(at, () => circle(at, 0.075, accent, true));
+    }
+    for (const turn of JETS.girdle) {
+      const at: V3 = [-0.18, (GEM.girdle.r + 0.02) * Math.cos(rad(turn)), (GEM.girdle.r + 0.02) * Math.sin(rad(turn))];
+      add(at, () => circle(at, 0.075, accent, true), true);
+    }
     return parts.sort((p, q) => p.z - q.z);
   };
 
-  /** What rides on the hull's top face behind the sheet: the backup antenna and the disk sensor's dome. */
-  const sternTop = (): void => {
-    stroke([[-2.15, 0.45, TOP], [-2.15, 0.45, TOP + 0.5]], LINE, 1);
-    circle([-2.15, 0.45, TOP + 0.56], 0.07, LINE, true);
-    stroke(hoop(-1.95, 0.16, 16).map((p): V3 => [p[0] + p[1], -0.45, TOP + Math.abs(p[2])]), LINE, 1, true);
-    stroke(hoop(0, 0.16, 16).map((p): V3 => [-1.95 + p[1], -0.45 + p[2], TOP]), FAINT, 1, true);
-  };
-
-  /**
-   * The wound sheet, on the sides of the hull that face away from the viewer
-   * or toward them. Far sides are drawn from the outermost layer in, near
-   * sides from the hull out, so each layer covers what is behind it.
-   */
-  const band = (nearSides: boolean): void => {
-    const shown = PIECES.filter((p) => turn([0, ...frame(p.side).out])[2] > 0 === nearSides);
-    shown.sort((p, q) => (nearSides ? p.layer - q.layer : q.layer - p.layer));
-    for (const p of shown) {
-      face(p.pts, 0.93, 0.06);
-      stroke(p.pts, FAINT, 0.8, true);
+  /** One face, with what is set into it. */
+  const facet = (f: Facet): void => {
+    fill(f.pts, 0.95, TINT[f.kind]);
+    stroke(f.pts, LINE, f.kind === 'girdle' ? 1.5 : 1.1, true);
+    if (f.kind === 'pavilion' || f.kind === 'crown') {
+      // The plates the face is made of: one seam down its middle, one across.
+      const m = (a: V3, b: V3, t: number): V3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+      stroke([m(f.pts[0], f.pts[1], 0.5), m(f.pts[3], f.pts[2], 0.5)], FAINT, 0.8);
+      stroke([m(f.pts[0], f.pts[3], 0.5), m(f.pts[1], f.pts[2], 0.5)], FAINT, 0.8);
     }
-  };
-
-  const aft = (facing: boolean): void => {
-    const stays = OUTER.map((corner, i): [V3, V3] => [at(0, corner), reel(i)]);
-    const axisZ = depth([MAST_COLLAR / 2, 0, 0]);
-    const near = (s: [V3, V3]): boolean => (depth(s[0]) + depth(s[1])) / 2 > axisZ;
-    if (!stowed) for (const s of stays) if (!near(s)) stroke(s, FAINT, 1);
-    const parts = sternParts();
-    const top = turn([0, 0, 1])[2] > 0;
-    // Seen from ahead, the stern's end is the far end: what stands on it is behind the hull.
-    if (!facing) parts.forEach((p) => p.draw());
-    if (stowed) band(false);
-    if (!top) sternTop();
-    hull(0, AFT, [-1.58], facing,
-      () => {},
-      (visible) => {
-        // Louvred radiator plates standing just off the hull, in the sheet's shadow,
-        // aft of the stretch the stowed sheet is wound on.
-        for (let i = 0; i < 6; i++) {
-          if (!visible[i] || i === 1) continue;
-          const a = HULL[i];
-          const b = HULL[(i + 1) % 6];
-          const n = Math.hypot(a[0] + b[0], a[1] + b[1]);
-          const off: P2 = [((a[0] + b[0]) / n) * 0.13, ((a[1] + b[1]) / n) * 0.13];
-          const along = (t: number): P2 => [a[0] + (b[0] - a[0]) * t + off[0], a[1] + (b[1] - a[1]) * t + off[1]];
-          const plate = [at(-1.7, along(0.14)), at(-1.7, along(0.86)), at(-2.45, along(0.86)), at(-2.45, along(0.14))];
-          face(plate, 0.95, 0.16);
-          stroke(plate, LINE, 1, true);
-          for (let k = 1; k < 5; k++) stroke([at(-1.7 - 0.15 * k, along(0.14)), at(-1.7 - 0.15 * k, along(0.86))], FAINT, 0.8);
-          for (const t of [0.14, 0.86]) for (const f of [-1.7, -2.45]) stroke([at(f, [along(t)[0] - off[0], along(t)[1] - off[1]]), at(f, along(t))], FAINT, 0.8);
-        }
-      });
-    if (top) sternTop();
-    if (stowed) band(true);
-    if (facing) parts.forEach((p) => p.draw());
-    if (!stowed) for (const s of stays) if (near(s)) stroke(s, FAINT, 1);
-  };
-
-  const sheet = (fromAhead: boolean): void => {
-    const nearF = fromAhead ? 0 : THICK;
-    const farF = fromAhead ? THICK : 0;
-    if (stowed) {
-      // Only the collar the sheet is hinged to stands out from the hull.
-      const ring = hex(COLLAR).map((p) => at(nearF, p));
-      face(ring, 0.9, 0.12);
-      stroke(ring, LINE, 1, true);
-      for (const p of ring) circle(p, 0.11);
-      return;
+    if (f.kind === 'girdle' && f.side === 0) {
+      // The two windows, in the face towards the hole.
+      disc([WINDOWS.nac.f, FLAT, WINDOWS.nac.u], [1, 0, 0], [0, 0, 1], WINDOWS.nac.r, accent, true);
+      disc([WINDOWS.wfi.f, FLAT, WINDOWS.wfi.u], [1, 0, 0], [0, 0, 1], WINDOWS.wfi.r, accent, true);
     }
-    // The far face only shows as the rim's back edge.
-    for (let i = 0; i < 6; i++) {
-      const a = OUTER[i];
-      const b = OUTER[(i + 1) % 6];
-      if (turn([0, a[0] + b[0], a[1] + b[1]])[2] <= 0) continue;
-      const quad = [at(nearF, a), at(nearF, b), at(farF, b), at(farF, a)];
-      face(quad, 0.9, 0.08);
-      stroke(quad, LINE, 1, true);
+    if (f.kind === 'culet') disc([GEM.culet.f, 0, 0], [0, 1, 0], [0, 0, 1], 0.2, accent, true);
+    if (f.kind === 'table') {
+      // The radiator's rings of slats, and the antenna at its middle.
+      for (const r of [0.95, 1.2, 1.45]) stroke(ringAt(r, table), FAINT, 0.8, true);
+      stroke(ringAt(0.7, table), LINE, 1, true);
+      for (const p of ringAt(GEM.table.r, table)) stroke([[table, p[1] * 0.42, p[2] * 0.42], p], FAINT, 0.8);
     }
-    face(OUTER.map((p) => at(nearF, p)), 0.86, 0.05);
-    // Folds read the other way round from behind: a mountain there is a valley here.
-    const solid = fromAhead ? MOUNTAIN : VALLEY;
-    const dashed = fromAhead ? VALLEY : MOUNTAIN;
-    for (const [a, b] of solid) stroke([at(nearF, a), at(nearF, b)], FAINT, 1);
-    for (const [a, b] of dashed) stroke([at(nearF, a), at(nearF, b)], ink(0.26), 1, false, [7, 6]);
-    stroke(OUTER.map((p) => at(nearF, p)), LINE, 1.5, true);
-    const collar = hex(COLLAR).map((p) => at(nearF, p));
-    face(collar, 0.9, 0.12);
-    stroke(collar, LINE, 1, true);
-    for (const p of collar) circle(p, 0.11);
   };
 
   const draw = (): void => {
@@ -489,20 +346,32 @@ export function createCraftView(): { canvas: HTMLCanvasElement; setStowed(stowed
     if (side === 0) return;
     if (canvas.width !== side || canvas.height !== side) canvas.width = canvas.height = side;
     size = side;
-    // Stowed, the craft is a third the size: bring it closer.
-    scale = (side / 2 / (stowed ? 4.2 : 7.9)) * zoom;
+    scale = (side / 2 / 4.1) * zoom;
     line = ratio * 1.25;
     cy = Math.cos(yaw); sy = Math.sin(yaw); cp = Math.cos(pitch); sp = Math.sin(pitch);
     ctx.clearRect(0, 0, side, side);
     ctx.lineJoin = ctx.lineCap = 'round';
-    // Which way the nose points decides the order: far half, sheet, near half.
-    const fromAhead = turn([1, 0, 0])[2] > 0;
-    if (fromAhead) aft(false);
-    else fore(false);
-    sheet(fromAhead);
-    if (fromAhead) fore(true);
-    else aft(true);
+    const above = faces([-1, 0, 0]);
+    const parts = fittings();
+    const mid = depth([-GEM.table.h, 0, 0]);
+    // Seen from below, what stands on top is behind the craft. Seen from above: the hollow of the table first,
+    // then what stands in it and behind the crown, then the faces towards the reader, then what stands in front.
+    const axis = depth([0, 0, 0]);
+    const top = parts.filter((p) => !p.low), low = parts.filter((p) => p.low);
+    low.filter((p) => p.z <= axis).forEach((p) => p.draw());
+    if (!above) top.forEach((p) => p.draw());
+    if (above) {
+      for (const f of FACETS) if (f.kind === 'table') facet(f);
+      for (const f of FACETS) if (f.kind === 'rim' && faces(f.n)) facet(f);
+      top.filter((p) => p.z <= mid).forEach((p) => p.draw());
+    }
+    for (const f of FACETS) if (f.kind !== 'table' && f.kind !== 'rim' && faces(f.n)) facet(f);
+    if (above) top.filter((p) => p.z > mid).forEach((p) => p.draw());
+    low.filter((p) => p.z > axis).forEach((p) => p.draw());
   };
+
+  new ResizeObserver(draw).observe(canvas);
+  if (still) return { canvas };
 
   // Drag to turn. The pointer is captured so a drag can leave the drawing.
   let last: P2 | null = null;
@@ -513,7 +382,7 @@ export function createCraftView(): { canvas: HTMLCanvasElement; setStowed(stowed
   });
   canvas.addEventListener('pointermove', (e) => {
     if (!last) return;
-    yaw -= (e.clientX - last[0]) * 0.01;
+    yaw += (e.clientX - last[0]) * 0.01;
     pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, pitch + (e.clientY - last[1]) * 0.01));
     last = [e.clientX, e.clientY];
     draw();
@@ -545,14 +414,5 @@ export function createCraftView(): { canvas: HTMLCanvasElement; setStowed(stowed
     panX = panY = 0;
     draw();
   });
-  new ResizeObserver(draw).observe(canvas);
-  return {
-    canvas,
-    setStowed: (next) => {
-      stowed = next;
-      zoom = 1;
-      panX = panY = 0;
-      draw();
-    },
-  };
+  return { canvas };
 }

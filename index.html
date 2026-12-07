@@ -104,6 +104,8 @@
       }
       #scale[hidden] { display: none; }
       #scale .bar { height: 6px; margin: 7px 0 5px; border-radius: 2px; }
+      /* The craft seen from outside, laid over the picture. */
+      body.chasing #c { cursor: grab; touch-action: none; }
       #scale[data-view="spm"] .bar { background: linear-gradient(90deg, rgb(230, 41, 20) 0%, rgb(216, 45, 27) 6.25%, rgb(203, 50, 33) 12.5%, rgb(189, 55, 40) 18.75%, rgb(174, 60, 47) 25%, rgb(158, 66, 55) 31.25%, rgb(140, 72, 63) 37.5%, rgb(121, 79, 73) 43.75%, rgb(92, 89, 87) 50%, rgb(78, 90, 122) 56.25%, rgb(68, 90, 146) 62.5%, rgb(60, 90, 167) 68.75%, rgb(52, 91, 187) 75%, rgb(45, 91, 205) 81.25%, rgb(38, 91, 222) 87.5%, rgb(32, 92, 239) 93.75%, rgb(25, 92, 255) 100%); }
       #scale[data-view="tir"] .bar { background: linear-gradient(90deg, rgb(6, 0, 29), rgb(98, 8, 82) 35%, rgb(196, 93, 21) 65%, rgb(242, 218, 97) 90%, #fff); }
       #scale[data-view="xrm"] .bar { background: linear-gradient(90deg, rgb(89, 26, 230), rgb(51, 230, 255)); }
@@ -152,6 +154,7 @@
       #probe .name { font: 300 10px/1 var(--hud-display); letter-spacing: 0.3em; text-transform: uppercase; }
       #probe .figures { display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: end; gap: 12px; margin: 0 0 10px; padding: 0 0 9px; border: solid var(--hud-line); border-width: 0 0 1px; }
       #probe figure { margin: 0; }
+      #probe .craft3d { display: block; width: 100%; aspect-ratio: 1; pointer-events: none; }
       #probe svg { display: block; width: 100%; height: auto; color: rgba(236, 231, 222, 0.62); }
       #probe svg .accent { stroke: var(--hud-accent); }
       #probe svg .sheet { fill: rgba(236, 231, 222, 0.07); }
@@ -198,10 +201,6 @@
       #dossier figure { margin: 0; }
       #dossier .craft3d { display: block; width: 100%; aspect-ratio: 1; cursor: grab; touch-action: none; }
       #dossier .craft3d.turning { cursor: grabbing; }
-      #dossier .states { display: flex; justify-content: center; gap: 6px; margin-top: 8px; }
-      #dossier .states button { cursor: pointer; padding: 4px 7px; border: 1px solid var(--hud-line); border-radius: 3px; background: none; transition: color 0.2s, border-color 0.2s; }
-      #dossier .states button:is(:hover, :focus-visible) { color: var(--hud-fg); outline: none; }
-      #dossier .states button[aria-pressed="true"] { color: var(--hud-accent); border-color: var(--hud-accent); }
       #dossier figcaption { margin-top: 10px; text-align: center; }
       #dossier section { margin-top: 16px; padding-top: 13px; border-top: 1px solid var(--hud-line); }
       #dossier h3 { margin: 0 0 12px; font-weight: 400; }
@@ -211,8 +210,6 @@
       #dossier dd { margin: 0; }
       #dossier p.note { margin: 14px 0 0; color: var(--hud-dim); }
       #dossier .parts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      #dossier .steps { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 16px; }
-      #dossier .steps b { margin-right: 7px; font-weight: 400; color: var(--hud-dim); }
       #dossier .spec { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; }
       #dossier .spec div { display: grid; grid-template-columns: 84px 1fr; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--hud-line); }
       #dossier .spec dt { margin: 0; font-size: 7.5px; letter-spacing: 0.17em; text-transform: uppercase; color: var(--hud-dim); }
@@ -241,7 +238,6 @@
         #dossier :is(th, td) { padding-right: 8px; }
         #dossier .lead, #dossier .parts, #dossier .spec { grid-template-columns: minmax(0, 1fr); }
         #dossier .lead figure { max-width: 260px; margin: 0 auto; }
-        #dossier .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         #dossier .payload td.label { display: none; }
       }
 

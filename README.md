@@ -116,16 +116,18 @@ in either craft's picture whenever it is above the disk and clear of the hole.
 The card along the bottom left reads everything off the camera and the scene:
 
 - **Craft and orbit plan** — an isometric drawing of the craft, and a plan of its orbit
-  with the wedge of sky that is in frame.
+  with the wedge of sky that is in frame. The drawing is the same model the design notes
+  turn: a rigid body cut like a gem, mirror below its widest line and a flat radiator
+  on top, with two cameras looking out of its side at the hole.
 - **Attitude** — the disk's plane as the imager sees it, with roll and pitch.
 - **Clocks** — time since deployment far from the hole, and on the craft, which runs
   slow by `sqrt(1 - 3 rs / 2r)`. The gap is the same for everyone who opens the page
   and keeps growing between visits.
 - **Orbit figures** — range, elevation, speed (about 0.21 to 0.24 c), period, phase.
 - **Disk light** — the picture's mean brightness over the last 30 seconds, and the
-  power that gives the craft's sheet. Each craft keeps its own record.
+  power that gives the cells behind the craft's mirror. Each craft keeps its own record.
 - **Plasma wave** — the spectrum and stereo phase of the ambience, which is framed as
-  what the craft's tail sensors pick up.
+  what the two whiskers on the craft's mast pick up.
 
 The orbits run on the real clock. The hole is taken to weigh a hundred million suns,
 which makes it about two astronomical units across, and each craft's place on its
@@ -193,9 +195,9 @@ rather than the look:
   the top of their orbits, as art: they are where the best pictures are. For the same
   reason there is no rock or planet in the system; an earlier version had one.
 - **The other craft.** Its glint is the one thing deliberately brighter than it
-  should be: disk light off a fourteen-metre sheet two astronomical units away would
+  should be: disk light off a five-metre mirror two astronomical units away would
   be around magnitude 22. It is shown as a small star, about as bright as the
-  brightest real one in the frame, shimmering slowly as the sheet turns.
+  brightest real one in the frame, shimmering slowly as its facets catch the light.
 
 Both options go up to 1 for a sky that looks like space rather than like a photograph.
 

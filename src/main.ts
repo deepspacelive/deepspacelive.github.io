@@ -48,6 +48,43 @@ window.addEventListener('pointermove', (e) => {
   pointerTY = -((e.clientY / window.innerHeight) * 2 - 1);
 });
 
+// ---- the craft seen from outside (development builds only, for now)
+// `v` steps out of the craft and back; drag turns the eye round it, the wheel
+// moves it nearer or further.
+const chase = { on: false, yaw: 0.32, pitch: 0.14, metres: 70 };
+function setChase(on: boolean): void {
+  chase.on = on;
+  document.body.classList.toggle('chasing', on);
+}
+if (import.meta.env.DEV) {
+  let grip: [number, number] | null = null;
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!chase.on) return;
+    grip = [e.clientX, e.clientY];
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!grip) return;
+    // Dragging turns the craft with the hand: drag right and its right-hand side comes round to the front.
+    chase.yaw += (e.clientX - grip[0]) * 0.006;
+    chase.pitch = Math.max(-1.45, Math.min(1.45, chase.pitch + (e.clientY - grip[1]) * 0.006));
+    grip = [e.clientX, e.clientY];
+  });
+  const letGo = (): void => void (grip = null);
+  canvas.addEventListener('pointerup', letGo);
+  canvas.addEventListener('pointercancel', letGo);
+  canvas.addEventListener('wheel', (e) => {
+    if (!chase.on) return;
+    e.preventDefault();
+    chase.metres = Math.max(11, Math.min(400, chase.metres * Math.exp(e.deltaY * 0.0015)));
+  }, { passive: false });
+  window.addEventListener('keydown', (e) => {
+    if (document.querySelector('dialog[open]') || e.target instanceof HTMLInputElement) return;
+    if (e.key === 'v' || e.key === 'V') setChase(!chase.on);
+  });
+  if (new URLSearchParams(location.search).get('chase') === '1') setChase(true);
+}
+
 // ---- frame loop
 let simTime = cfg.time;
 let last = 0;
@@ -79,14 +116,16 @@ function tick(elapsed: number): void {
 
   if (!cfg.still) simTime += (dt / 1000) * cfg.speed;
   const ease = 1 - Math.exp(-dt / 600);
-  const px = cfg.parallax ? pointerTX : 0;
-  const py = cfg.parallax ? pointerTY : 0;
+  // Seen from outside, the pointer turns the eye instead of nudging the craft.
+  const px = cfg.parallax && !chase.on ? pointerTX : 0;
+  const py = cfg.parallax && !chase.on ? pointerTY : 0;
   pointerX += (px - pointerX) * ease;
   pointerY += (py - pointerY) * ease;
 
   try {
     // The photometer's curve is of the real picture, not of a false-colour map.
     renderer.measureLight = probe !== null && cfg.probe && panelsShown && cfg.view === 'wfi';
+    renderer.chase = chase.on ? chase : null;
     renderer.render(simTime, dt, pointerX, pointerY);
   } catch (e) {
     showError(e);
