@@ -223,6 +223,17 @@
       .sheet .plan .bar { stroke: var(--hud-dim); }
       .sheet .plan text { fill: var(--hud-fg); stroke: none; font: 0.95px var(--hud-mono); letter-spacing: 0.12em; text-transform: uppercase; }
       .sheet .plan text.dim { fill: var(--hud-dim); }
+      /* References: raised numbers in the text, and the list they lead to. */
+      .sheet .cite { margin-left: 2px; line-height: 0; white-space: nowrap; }
+      .sheet .cite button { margin: 0; padding: 0 1px; border: 0; background: none; cursor: pointer; font: 8px/1 var(--hud-mono); color: var(--hud-accent); }
+      .sheet .cite button:is(:hover, :focus-visible) { color: #fff; outline: none; }
+      .sheet .refs { margin: 0; padding: 0 0 0 22px; font: 300 11px/1.55 var(--hud-display); color: rgba(236, 231, 222, 0.7); }
+      .sheet .refs li { padding: 3px 0; }
+      .sheet .refs li::marker { font: 9px var(--hud-mono); color: var(--hud-dim); }
+      .sheet .refs a { color: var(--hud-fg); text-decoration: none; border-bottom: 1px solid var(--hud-line); transition: color 0.2s, border-color 0.2s; }
+      .sheet .refs a:is(:hover, :focus-visible) { color: var(--hud-accent); border-color: var(--hud-accent); outline: none; }
+      .sheet .refs li.found { animation: ref-found 1.6s ease-out; }
+      @keyframes ref-found { from { color: var(--hud-accent); } }
       .sheet .truth { grid-template-columns: repeat(3, minmax(0, 1fr)); }
       .sheet section { margin-top: 16px; padding-top: 13px; border-top: 1px solid var(--hud-line); }
       .sheet h3 { margin: 0 0 12px; font-weight: 400; }
