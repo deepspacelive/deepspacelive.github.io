@@ -163,8 +163,8 @@ export interface Config {
   still: boolean;
   /** Bake the whole nebula in the first frame instead of time-slicing it. */
   syncBake: boolean;
-  /** Whose picture is shown: the craft low over the disk on the close orbit or the next one out, the one far outside and above that sees the whole disk, or the one outside and level with it that sees the disk edge-on. */
-  shot: 'arc' | 'limb' | 'wide' | 'edge';
+  /** Whose picture is shown: the craft low over the disk on the close orbit, or the one on the next orbit out. */
+  shot: 'arc' | 'limb';
   /** Which instrument's picture is shown: the imager, the line-shift map, the thermal map or the X-ray map. */
   view: ViewName;
   /** Seconds without pointer movement before every panel fades out; 0 keeps them. */
@@ -286,7 +286,7 @@ export function loadConfig(search = location.search): Config {
     time: num(q.get('t'), DEFAULTS.time, 0, 1e7),
     still: flag('still', DEFAULTS.still),
     syncBake: flag('syncbake', DEFAULTS.syncBake),
-    shot: (['arc', 'limb', 'wide', 'edge'].includes(q.get('shot') ?? '') ? q.get('shot') : DEFAULTS.shot) as Config['shot'],
+    shot: (['arc', 'limb'].includes(q.get('shot') ?? '') ? q.get('shot') : DEFAULTS.shot) as Config['shot'],
     look: (['hole', 'star'].includes(q.get('look') ?? '') ? q.get('look') : '') as Config['look'],
     zoom: num(q.get('zoom'), DEFAULTS.zoom, 0.2, 40),
     capture: flag('capture', DEFAULTS.capture),

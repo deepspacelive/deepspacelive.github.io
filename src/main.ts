@@ -3,7 +3,7 @@ import { Renderer } from './render/renderer';
 import { Ambience } from './audio/ambience';
 import { Scopes } from './audio/scopes';
 import { Brand } from './brand';
-import { ARC_RADIUS, LIMB_RADIUS, lookAhead, WIDE_RADIUS } from './scene/orbit';
+import { ARC_RADIUS, LIMB_RADIUS, lookAhead } from './scene/orbit';
 import { fadeWhenIdle } from './idle';
 import { notes } from './notes';
 import { Probe } from './probe';
@@ -151,8 +151,8 @@ function tick(elapsed: number): void {
   // The sound follows the craft: brighter and a touch louder on the inner orbit.
   if (renderer.camera) {
     const range = Math.hypot(...renderer.camera.pos);
-    // 1 on the inner orbit, 0 on the next, -1 out on the wide one.
-    ambience.setCloseness(range <= LIMB_RADIUS ? (LIMB_RADIUS - range) / (LIMB_RADIUS - ARC_RADIUS) : (LIMB_RADIUS - range) / (WIDE_RADIUS - LIMB_RADIUS));
+    // 1 on the inner orbit, 0 on the outer.
+    ambience.setCloseness((LIMB_RADIUS - range) / (LIMB_RADIUS - ARC_RADIUS));
   }
   if (probe && cfg.probe && panelsShown && renderer.camera) probe.update(elapsed, renderer.camera, canvas.width / canvas.height, cfg.shot, renderer.light, renderer.orbitPhase);
 }
@@ -254,7 +254,7 @@ let panelsShown = true;
 let brand: Brand | null = null;
 let probe: Probe | null = null;
 const syncSound = (): void => {
-  // The sound is what the craft's tip sensors pick up, so its scopes belong on
+  // The sound is what the whiskers on the craft's mast pick up, so its scopes belong on
   // the observer card; without the card they fall back to the stats panel.
   const inCard = probe !== null && cfg.probe;
   telemetry.placeAudio(inCard ? probe!.audioSlot : dock);

@@ -60,10 +60,10 @@ Set through the host's property panel or the query string, e.g. `index.html?qual
 | `exposure` | `3.67` | Overall brightness |
 | `speed` | `0.05` | Animation speed multiplier (the gas's drift); the orbits run on the real clock regardless |
 | `scale` | `0` | Fixed scene render scale (0–1]; `0` = dynamic resolution |
-| `shot` | `limb` | Whose picture is shown: `arc` or `limb`, the two craft low over the disk, `wide`, the one far outside and above it that sees the whole disk, or `edge`, the one outside and level with it that sees it edge-on, with the far side bent up over the hole and the underside bent up from below |
+| `shot` | `limb` | Whose picture is shown: `arc` or `limb`, the two craft low over the disk |
 | `view` | `wfi` | Which view: `wfi` photograph, `spm` line-shift map, `tir` temperature map, `xrm` X-ray map, or `chase`, the craft itself seen from outside (drag to go round it, scroll to come closer; `V` steps out and back) |
 | `orbit` | `1` | The sky turns as the craft goes round its orbit, in real time, and the other craft shows in the `limb` picture when it is in frame; `0` holds the sky still |
-| `ahead` | `0` | Hours to look ahead of the real clock (negative looks back): every orbit moves with it. `shot=edge&ahead=94` is SLV-4 in the disk's plane; `view=xrm&ahead=<n>` set just after one of Vesper's passages shows the flare |
+| `ahead` | `0` | Hours to look ahead of the real clock (negative looks back): every orbit moves with it. `view=xrm&ahead=<n>` set just after one of Vesper's passages shows the flare |
 | `parallax` | `0` | Camera reacts to the pointer |
 | `doppler` | `1` | Doppler/redshift asymmetry of the disk: `0` = film look (symmetric), `1` = fully physical |
 | `amber` | `0` | Extra reddening of the lit gas, as dust would add. Dust cannot survive this close in, so `0` is physical: the gas already shows the colour of its own temperature, near white at the inner edge and a deep orange at the rim; `1` is the amber look of v0.1.0 |
@@ -95,16 +95,12 @@ quality preset (for example `p_bhSteps=60`).
 
 ## The observer craft
 
-The camera is the imager of a craft called Kestrel. Two of them fly, SLV-1 and SLV-2.
-Two more, further out, are worked out but not offered in the title bar yet; they are
-reached with `shot=wide` and `shot=edge`:
+The camera is the imager of a craft called Kestrel. Two of them fly, SLV-1 and SLV-2:
 
 | Craft | Orbit | Tab |
 | --- | --- | --- |
 | SLV-1 | Circular, 9.6 Schwarzschild radii out | `arc` |
 | SLV-2 | Circular, 11.8 radii out, a little more inclined | `limb` |
-| SLV-3 | Circular, 34.8 radii out, well outside the disk and 12° above it: the whole disk in one frame. One orbit takes twenty days | `wide` |
-| SLV-4 | Circular, 30.2 radii out, outside the disk and only 1° above it: the disk edge-on, with its lensed far side above and underside below. One orbit takes seventeen days | `edge` |
 
 They orbit because nothing could hover at this range: holding still ten radii from
 even a very heavy hole takes over a hundred g. The picture is drawn in the craft's own
@@ -191,10 +187,7 @@ rather than the look:
   are thought to be this. The size, brightness and lifetime of the patch here are set
   by eye.
 - **Which craft could really be there.** An orbit lies in a plane through the hole, so
-  anything above the disk now is below it half an orbit later. SLV-3 and SLV-4 are
-  outside the disk's rim and go through its plane in empty space: their pictures swing
-  from above the disk to below it and back, and the card counts down to the next
-  crossing. SLV-1 and SLV-2 fly low over the disk inside its rim, and could only cross
+  anything above the disk now is below it half an orbit later. SLV-1 and SLV-2 fly low over the disk inside its rim, and could only cross
   through the gas, at about five thousand kilometres a second: an opaque disk is tens
   of kilograms of gas over every square metre, and that much at that speed is tens of
   kilotons of TNT per square metre. Nothing built survives it, and no thrust could
@@ -278,9 +271,7 @@ to it; no recorded audio is included.
 
 The tone follows the craft. On the inner orbit the gas is denser and the field
 stronger, so the sound is a little brighter and louder (highs +5 dB, lows −3 dB, level
-+1.5 dB). On the wide orbit, far outside the disk, the gas is many times thinner and
-the field weaker, so it is markedly quieter with the top rolled off (highs −10 dB,
-lows +2.5 dB, level −7 dB). This tilts the spectrum and does not shift
++1.5 dB). This tilts the spectrum and does not shift
 the pitch, because the engine plays a session prepared ahead of time.
 
 ```sh

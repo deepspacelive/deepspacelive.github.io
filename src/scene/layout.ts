@@ -53,10 +53,6 @@ export const SHOTS = {
   arc: { pos: [3.2, 0.34, 9.0], target: [1.9, 0.8, 0], roll: 0.07, zoom: 1.38, sway: 0.1, sky: 0.6, tall: [0.5, 2.5, 0] },
   /** Low over the disk with the hole cut by the frame edge and the dust lane running diagonally. */
   limb: { pos: [6.2, 0.95, 10], target: [5.5, 0.6, 0], roll: 0.24, zoom: 1.35, sway: 0.05, sky: 0.25, tall: [0.9, 2.5, 0] },
-  /** Well outside the disk and a little above it: the whole of it in one frame, the far side standing up over the hole. */
-  wide: { pos: [4.0, 7.0, 33.0], target: [0.6, 0.5, 0], roll: 0.1, zoom: 1.25, sway: 0.3, sky: 0.25 },
-  /** Outside the disk and almost level with it: the disk a thin band across the hole, its far side bent up over the top and its underside bent up from below. */
-  edge: { pos: [3.0, 0.55, 30.0], target: [0.4, 0.05, 0], roll: 0.12, zoom: 1.2, sway: 0.08, sky: 0.25 },
 } satisfies Record<string, Shot>;
 
 export type ShotName = keyof typeof SHOTS;

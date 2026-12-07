@@ -59,17 +59,14 @@ export class Ambience {
   }
 
   /**
-   * How far in the craft is: 1 on the inner (arc) orbit, 0 on the next one out
-   * (limb), -1 on the wide orbit far outside the disk. Closer to the hole the
-   * gas is denser and the magnetic field stronger, so the waves the tail
-   * sensors pick up are stronger and sit higher: the sound gets a little
-   * louder and brighter and loses some of its low end. Far outside, in gas
-   * many times thinner and a field many times weaker, it is the other way
-   * about and more so: markedly quieter, with the top rolled off and only the
-   * low end left. This tilts the spectrum; it does not shift the pitch.
+   * How far in the craft is: 1 on the inner (arc) orbit, 0 on the outer (limb).
+   * Closer to the hole the gas is denser and the magnetic field stronger, so
+   * the waves the mast's whiskers pick up are stronger and sit higher: the
+   * sound gets a little louder and brighter and loses some of its low end.
+   * This tilts the spectrum; it does not shift the pitch.
    */
   setCloseness(c: number): void {
-    const next = Math.max(-1, Math.min(1, c));
+    const next = Math.max(0, Math.min(1, c));
     if (Math.abs(next - this.closeness) < 0.01) return;
     this.closeness = next;
     this.applyCloseness(1.5);
@@ -84,12 +81,10 @@ export class Ambience {
       if (seconds > 0) param.setTargetAtTime(value, now, seconds);
       else param.value = value;
     };
-    // Decibels at the two ends: +5 / -3 / +1.5 close in, -10 / +2.5 / -7 far out.
-    const far = Math.max(0, -c);
-    const near = Math.max(0, c);
-    glide(place.high.gain, 5 * near - 10 * far);
-    glide(place.low.gain, -3 * near + 2.5 * far);
-    glide(place.level.gain, Math.pow(10, (1.5 * near - 7 * far) / 20));
+    // Decibels on the inner orbit: highs +5, lows -3, level +1.5.
+    glide(place.high.gain, 5 * c);
+    glide(place.low.gain, -3 * c);
+    glide(place.level.gain, Math.pow(10, (1.5 * c) / 20));
   }
 
   private apply(): void {

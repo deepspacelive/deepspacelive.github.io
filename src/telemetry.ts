@@ -49,7 +49,7 @@ export class Telemetry {
     // Shown only when the section sits in the observer card: there the sound is the craft's own instrument.
     const source = document.createElement('div');
     source.className = 'label source';
-    source.textContent = 'PWS · plasma wave · tail tip';
+    source.textContent = 'PWS · plasma wave · mast whiskers';
     this.audioHost.append(source);
     dock.append(this.stats, this.audioHost);
   }

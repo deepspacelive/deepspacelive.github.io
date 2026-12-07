@@ -3,7 +3,7 @@ import { Program } from '../gl/program';
 import { createTarget, destroyTarget, pickFormats, type HdrFormats, type Target } from '../gl/target';
 import { computeCamera, type CameraState } from '../scene/camera';
 import type { Vec3 } from '../scene/layout';
-import { companionPosition, craftLift, innerCraftFrom, CRAFT_RADIUS, craftPhase, missionSeconds, orbitSpeed, starState } from '../scene/orbit';
+import { companionPosition, CRAFT_RADIUS, craftPhase, missionSeconds, orbitSpeed, starState } from '../scene/orbit';
 import { INSTRUMENTS } from '../config';
 import { DynRes } from './dynres';
 import { NebulaBaker } from './nebula';
@@ -437,7 +437,7 @@ export class Renderer {
     const jitter = [j[0] * temporal, j[1] * temporal];
     const phase = still ? this.cfg.phase : LATTICE_PHASE[this.frame % LATTICE_PHASE.length] * temporal;
     const star = starState(mission, this.orbitPhase);
-    const cam = (this.camera = computeCamera(time, pointerX, pointerY, this.canvas.width / this.canvas.height, this.cfg.shot, this.cfg.look, this.cfg.zoom, star.pos, craftLift(this.cfg.shot, this.orbitPhase)));
+    const cam = (this.camera = computeCamera(time, pointerX, pointerY, this.canvas.width / this.canvas.height, this.cfg.shot, this.cfg.look, this.cfg.zoom, star.pos));
     // Step outside: the eye stands a few craft-lengths off and looks back at the craft. At the picture's scale
     // that is no distance at all, so the eye stays where the craft is and only the way it looks changes: turned
     // by `yaw` about the vertical and tipped by `pitch`.
@@ -584,17 +584,9 @@ export class Renderer {
     const pointGain = (sceneScale / pointWidth) ** 2;
 
     this.vesper = this.locateStar(cam, star.pos, craftVel);
-    // Which other craft to mark. SLV-2 sees SLV-1 close by, as a glint; the two
-    // outer craft are too far off to see either as anything, and mark where both are.
+    // Which other craft to mark: SLV-2 sees SLV-1 close by, as a glint.
     this.craft = [];
     if (this.companion) this.craft.push({ name: 'SLV-1', ...this.companion });
-    if ((this.cfg.shot === 'wide' || this.cfg.shot === 'edge') && this.cfg.orbit) {
-      const inner = innerCraftFrom(this.cfg.shot, mission);
-      for (const [name, at] of [['SLV-1', inner.slv1], ['SLV-2', inner.slv2]] as const) {
-        const seen = this.locateStar(cam, at, craftVel);
-        if (seen) this.craft.push({ name, ...seen, range: Math.hypot(at[0] - cam.pos[0], at[1] - cam.pos[1], at[2] - cam.pos[2]) });
-      }
-    }
 
     // --- scene (HDR, scaled resolution)
     this.scene

@@ -1,15 +1,15 @@
 import { stationRange, type CameraState, type ShotMode } from './scene/camera';
 import { notes } from './notes';
 import { createCraftView } from './craft3d';
-import { clockRate, CRAFT_RADIUS, missionSeconds, nextCrossing, orbitPeriod, orbitSpeed, RS_SECONDS } from './scene/orbit';
+import { clockRate, CRAFT_RADIUS, missionSeconds, orbitPeriod, orbitSpeed, RS_SECONDS } from './scene/orbit';
 
 const NS = 'http://www.w3.org/2000/svg';
 
 // Plan view, upright: the hole at the top, +z (toward the craft) running down, +x to the right.
 const MAP_W = 82;
 const MAP_H = 140;
-/** Pixels per Schwarzschild radius: the two close orbits fill the plan; the wide one needs it drawn smaller. */
-const planScale = (mode: ShotMode): number => MAP_H / (mode === 'wide' || mode === 'edge' ? 48 : 19);
+/** Pixels per Schwarzschild radius: the two orbits fill the plan. */
+const PLAN_SCALE = MAP_H / 19;
 const RINGS = [2.8, 6, 10, 15];
 
 /**
@@ -41,14 +41,12 @@ const clock = (seconds: number): string => {
 };
 
 /**
- * Four craft share the design, all on circular orbits: a close one (arc), a
- * wider, more inclined one (limb), and two outside the disk, one above it
- * that sees all of it (wide) and one level with it that sees it edge-on
- * (edge). The tabs choose whose picture is on screen. Each keeps its
+ * Two craft share the design, both on circular orbits: a close one (arc) and
+ * a wider, more inclined one (limb). The tabs choose whose picture is on screen. Each keeps its
  * own clock and its own light record, and only records while it is the one
  * being watched.
  */
-const CRAFT: Record<ShotMode, string> = { arc: 'SLV-1 · Arc orbit', limb: 'SLV-2 · Limb orbit', wide: 'SLV-3 · Wide orbit', edge: 'SLV-4 · Edge orbit' };
+const CRAFT: Record<ShotMode, string> = { arc: 'SLV-1 · Arc orbit', limb: 'SLV-2 · Limb orbit' };
 
 interface Feed {
   samples: Float32Array;
@@ -60,8 +58,6 @@ interface Feed {
 const newFeed = (rate: number): Feed => ({ samples: new Float32Array(TRACE_SAMPLES).fill(NaN), head: 0, peak: 0, rate });
 const ARC_RATE = clockRate(stationRange('arc'));
 const LIMB_RATE = clockRate(stationRange('limb'));
-const WIDE_RATE = clockRate(stationRange('wide'));
-const EDGE_RATE = clockRate(stationRange('edge'));
 
 interface Cell {
   name: HTMLElement;
@@ -84,7 +80,7 @@ export class Probe {
   private readonly readouts: Record<string, HTMLSpanElement> = {};
   private readonly trace = document.createElement('canvas');
   private readonly traceCtx = this.trace.getContext('2d')!;
-  private readonly feeds: Record<ShotMode, Feed> = { arc: newFeed(ARC_RATE), limb: newFeed(LIMB_RATE), wide: newFeed(WIDE_RATE), edge: newFeed(EDGE_RATE) };
+  private readonly feeds: Record<ShotMode, Feed> = { arc: newFeed(ARC_RATE), limb: newFeed(LIMB_RATE) };
   private shown: ShotMode | null = null;
   private settleUntil = 0;
   private readonly unit: HTMLElement;
@@ -95,7 +91,7 @@ export class Probe {
   readonly audioSlot = document.createElement('div');
   private readonly marks = new Map<string, { el: HTMLElement; range: HTMLElement; text: string }>();
   private plan!: HTMLElement;
-  private k = planScale('limb');
+  private readonly k = PLAN_SCALE;
   private clock = 1e9;
 
   constructor(readonly host: HTMLElement) {
@@ -230,9 +226,9 @@ export class Probe {
     }
   }
 
-  /** Redraws the plan's fixed parts at the scale the shown craft's orbit needs. */
-  private scalePlan(mode: ShotMode): void {
-    const k = (this.k = planScale(mode));
+  /** Lays out the plan's fixed parts. */
+  private scalePlan(): void {
+    const k = this.k;
     const place = (el: Element, r: number): void => {
       el.setAttribute('cx', (2.3 * k).toFixed(1));
       el.setAttribute('cy', (5 * k).toFixed(1));
@@ -257,7 +253,7 @@ export class Probe {
     if (mode !== this.shown) {
       this.shown = mode;
       this.unit.textContent = CRAFT[mode];
-      this.scalePlan(mode);
+      this.scalePlan();
       // This craft was not watched for a while: leave a break in its record.
       if (!Number.isNaN(feed.samples[(feed.head + TRACE_SAMPLES - 1) % TRACE_SAMPLES])) {
         feed.samples[feed.head] = NaN;
@@ -280,7 +276,6 @@ export class Probe {
     };
     set('station', mode, 'circular');
     set('range', range.toFixed(2), 'rs');
-    const elevationSign = Math.sign(y);
     set('elev', (Math.asin(y / range) * deg).toFixed(1), '°');
     // 35 mm equivalent: a 24 mm tall frame behind the same vertical field.
     const halfField = Math.atan(cam.tanFov * aspect);
@@ -290,12 +285,7 @@ export class Probe {
     // Speed and period belong to the orbit; only the range follows the camera's drift.
     set('speed', orbitSpeed(CRAFT_RADIUS[mode]).toFixed(3), 'c');
     set('period', ((orbitPeriod(CRAFT_RADIUS[mode]) * RS_SECONDS) / 3600).toFixed(1), 'h');
-    // The outer craft go through the disk's plane twice an orbit, outside the
-    // disk: their card counts down to the next time. The inner two never do.
-    const crossing = nextCrossing(mode, orbitPhase);
-    this.cells.phase.name.textContent = crossing === null ? 'Phase' : 'Plane crossing';
-    if (crossing === null) set('phase', ((((orbitPhase * deg) % 360) + 360) % 360).toFixed(3), '°');
-    else set('phase', clock(crossing), elevationSign >= 0 ? 'above' : 'below');
+    set('phase', ((((orbitPhase * deg) % 360) + 360) % 360).toFixed(3), '°');
 
     // Attitude: world up lands at (mat[1], mat[4]) in the frame, and the view's pitch is its forward y.
     const roll = Math.atan2(cam.mat[1], cam.mat[4]) * deg;

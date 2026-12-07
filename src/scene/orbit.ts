@@ -27,8 +27,6 @@ export const clockRate = (r: number): number => Math.sqrt(Math.max(0, 1 - 1.5 / 
  */
 export const ARC_RADIUS = Math.hypot(...SHOTS.arc.pos);
 export const LIMB_RADIUS = Math.hypot(...SHOTS.limb.pos);
-export const WIDE_RADIUS = Math.hypot(...SHOTS.wide.pos);
-export const EDGE_RADIUS = Math.hypot(...SHOTS.edge.pos);
 
 /**
  * When the craft were deployed: the moment the site first went live at
@@ -57,19 +55,17 @@ export const missionSeconds = (): number => Math.max(0, (Date.now() - DEPLOYED) 
 
 /**
  * How fast each craft goes round, in radians per far-away second, which
- * follows from its orbit's radius. At this hole's size the two close orbits take three to four days and the two outer ones seventeen and twenty.
+ * follows from its orbit's radius. At this hole's size the two orbits take three and four days.
  */
 export const CRAFT_RATE = {
   arc: orbitRate(ARC_RADIUS) / RS_SECONDS,
   limb: orbitRate(LIMB_RADIUS) / RS_SECONDS,
-  wide: orbitRate(WIDE_RADIUS) / RS_SECONDS,
-  edge: orbitRate(EDGE_RADIUS) / RS_SECONDS,
 } as const;
 
-/** Where a craft is on its orbit at `seconds` after deployment, in radians. Nothing is sped up. */
 /** The radius of each craft's orbit. */
-export const CRAFT_RADIUS = { arc: ARC_RADIUS, limb: LIMB_RADIUS, wide: WIDE_RADIUS, edge: EDGE_RADIUS } as const;
+export const CRAFT_RADIUS = { arc: ARC_RADIUS, limb: LIMB_RADIUS } as const;
 
+/** Where a craft is on its orbit at `seconds` after deployment, in radians. Nothing is sped up. */
 export const craftPhase = (craft: keyof typeof CRAFT_RATE, seconds: number): number => (CRAFT_RATE[craft] * seconds) % (2 * Math.PI);
 
 const COMPANION_START = (-30 * Math.PI) / 180;
@@ -84,24 +80,6 @@ const COMPANION_START = (-30 * Math.PI) / 180;
 export function companionPosition(seconds: number): Vec3 {
   const az = COMPANION_START + (CRAFT_RATE.arc - CRAFT_RATE.limb) * seconds;
   return [ARC_RADIUS * Math.cos(az), 0.45, ARC_RADIUS * Math.sin(az)];
-}
-
-/**
- * Where SLV-1 and SLV-2 are in the frame of one of the two outer craft,
- * `seconds` after deployment. Both go round several times in one of the outer
- * craft's orbits, SLV-2 about every five days as seen from there, and they
- * keep the same places relative to each other that companionPosition() gives them.
- */
-export function innerCraftFrom(outer: 'wide' | 'edge', seconds: number): { slv1: Vec3; slv2: Vec3 } {
-  const limb = SHOTS.limb.pos;
-  const az2 = ((outer === 'wide' ? 40 : 115) * Math.PI) / 180 + (CRAFT_RATE.limb - CRAFT_RATE[outer]) * seconds;
-  // SLV-1 as SLV-2 sees it, carried over: the angle between them is the same from anywhere.
-  const az1 = az2 + COMPANION_START - Math.atan2(limb[2], limb[0]) + (CRAFT_RATE.arc - CRAFT_RATE.limb) * seconds;
-  const flat = Math.hypot(limb[0], limb[2]);
-  return {
-    slv1: [ARC_RADIUS * Math.cos(az1), 0.45, ARC_RADIUS * Math.sin(az1)],
-    slv2: [flat * Math.cos(az2), limb[1], flat * Math.sin(az2)],
-  };
 }
 
 // A star in orbit round the hole, closer in than the craft. A star like the
@@ -136,24 +114,4 @@ export function starState(seconds: number, framePhase: number): { pos: Vec3; hea
     // It goes through the disk's plane, and so through the disk, twice an orbit: seconds since the last time.
     sinceCrossing: (((t % Math.PI) + Math.PI) % Math.PI) / STAR_RATE,
   };
-}
-
-/**
- * How high a craft stands on its orbit, as a share of its greatest height:
- * 1 at the top, 0 in the disk's plane, -1 at the bottom. An orbit round the
- * hole lies in a plane through the hole, so a craft above the disk now is
- * below it half an orbit later. The two outer craft go through the plane
- * outside the disk's rim, in empty space. The two inner craft could only do
- * it through the gas, at thousands of kilometres a second, which nothing
- * built would survive: they are held at the top, and that is art.
- */
-export function craftLift(craft: keyof typeof CRAFT_RATE, phase: number): number {
-  return craft === 'wide' || craft === 'edge' ? Math.cos(phase) : 1;
-}
-
-/** Seconds until an outer craft next goes through the disk's plane; null for the craft that never do. */
-export function nextCrossing(craft: keyof typeof CRAFT_RATE, phase: number): number | null {
-  if (craft !== 'wide' && craft !== 'edge') return null;
-  const since = (((phase - Math.PI / 2) % Math.PI) + Math.PI) % Math.PI;
-  return (Math.PI - since) / CRAFT_RATE[craft];
 }
