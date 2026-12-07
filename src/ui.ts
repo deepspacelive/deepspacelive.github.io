@@ -1,5 +1,5 @@
 import GUI from 'lil-gui';
-import { DEFAULTS, THEMES, type Config } from './config';
+import { DEFAULTS, THEMES, VIEWS, type Config } from './config';
 
 /** Query-string name for each setting that loadConfig() reads back. */
 const PARAM: Partial<Record<keyof Config, string>> = {
@@ -36,7 +36,7 @@ export function createControls(
 
   const camera = gui.addFolder('Camera');
   camera.add(cfg, 'shot', ['arc', 'limb', 'wide', 'edge']).name('shot');
-  camera.add(cfg, 'view', ['wfi', 'spm', 'tir', 'xrm']).name('instrument');
+  camera.add(cfg, 'view', [...VIEWS]).name('view');
   camera.add(cfg, 'speed', 0, 5, 0.05).name('animation speed');
   camera.add(cfg, 'parallax').name('pointer parallax');
   camera.add(cfg, 'orbit').name('orbit (sky drifts)');

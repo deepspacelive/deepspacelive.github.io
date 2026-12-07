@@ -48,18 +48,17 @@ window.addEventListener('pointermove', (e) => {
   pointerTY = -((e.clientY / window.innerHeight) * 2 - 1);
 });
 
-// ---- the craft seen from outside (development builds only, for now)
-// `v` steps out of the craft and back; drag turns the eye round it, the wheel
-// moves it nearer or further.
-const chase = { on: false, yaw: 0.32, pitch: 0.14, metres: 70 };
-function setChase(on: boolean): void {
-  chase.on = on;
-  document.body.classList.toggle('chasing', on);
-}
-if (import.meta.env.DEV) {
+// ---- the craft seen from outside
+// It is one more view, beside the instruments': the `chase` tab, or `v`, steps out of the craft and back.
+// Drag turns the eye round it, the wheel moves it nearer or further.
+const chase = { yaw: 0.32, pitch: 0.14, metres: 70 };
+const chasing = (): boolean => cfg.view === 'chase';
+/** Brings the control panel's widgets back in step after a setting is changed from outside it. */
+let syncControls: (() => void) | null = null;
+{
   let grip: [number, number] | null = null;
   canvas.addEventListener('pointerdown', (e) => {
-    if (!chase.on) return;
+    if (!chasing()) return;
     grip = [e.clientX, e.clientY];
     canvas.setPointerCapture(e.pointerId);
   });
@@ -74,15 +73,17 @@ if (import.meta.env.DEV) {
   canvas.addEventListener('pointerup', letGo);
   canvas.addEventListener('pointercancel', letGo);
   canvas.addEventListener('wheel', (e) => {
-    if (!chase.on) return;
+    if (!chasing()) return;
     e.preventDefault();
     chase.metres = Math.max(11, Math.min(400, chase.metres * Math.exp(e.deltaY * 0.0015)));
   }, { passive: false });
   window.addEventListener('keydown', (e) => {
     if (document.querySelector('dialog[open]') || e.target instanceof HTMLInputElement) return;
-    if (e.key === 'v' || e.key === 'V') setChase(!chase.on);
+    if (e.key === 'v' || e.key === 'V') {
+      cfg.view = chasing() ? 'wfi' : 'chase';
+      syncControls?.();
+    }
   });
-  if (new URLSearchParams(location.search).get('chase') === '1') setChase(true);
 }
 
 // ---- frame loop
@@ -117,15 +118,16 @@ function tick(elapsed: number): void {
   if (!cfg.still) simTime += (dt / 1000) * cfg.speed;
   const ease = 1 - Math.exp(-dt / 600);
   // Seen from outside, the pointer turns the eye instead of nudging the craft.
-  const px = cfg.parallax && !chase.on ? pointerTX : 0;
-  const py = cfg.parallax && !chase.on ? pointerTY : 0;
+  const px = cfg.parallax && !chasing() ? pointerTX : 0;
+  const py = cfg.parallax && !chasing() ? pointerTY : 0;
   pointerX += (px - pointerX) * ease;
   pointerY += (py - pointerY) * ease;
 
   try {
     // The photometer's curve is of the real picture, not of a false-colour map.
     renderer.measureLight = probe !== null && cfg.probe && panelsShown && cfg.view === 'wfi';
-    renderer.chase = chase.on ? chase : null;
+    document.body.classList.toggle('chasing', chasing());
+    renderer.chase = chasing() ? chase : null;
     renderer.render(simTime, dt, pointerX, pointerY);
   } catch (e) {
     showError(e);
@@ -277,6 +279,7 @@ if (cfg.ui) {
   probe.setVisible(cfg.probe);
   syncSound();
   const refresh = (): void => gui.controllersRecursive().forEach((c) => c.updateDisplay());
+  syncControls = refresh;
   brand = new Brand(
     document.getElementById('brand') as HTMLElement,
     (shot) => {

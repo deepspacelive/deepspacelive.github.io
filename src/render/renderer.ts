@@ -4,7 +4,7 @@ import { createTarget, destroyTarget, pickFormats, type HdrFormats, type Target 
 import { computeCamera, type CameraState } from '../scene/camera';
 import type { Vec3 } from '../scene/layout';
 import { companionPosition, craftLift, innerCraftFrom, CRAFT_RADIUS, craftPhase, missionSeconds, orbitSpeed, starState } from '../scene/orbit';
-import { VIEWS } from '../config';
+import { INSTRUMENTS } from '../config';
 import { DynRes } from './dynres';
 import { NebulaBaker } from './nebula';
 import { createNoiseTexture, NOISE_PERIOD } from './noiseTexture';
@@ -475,7 +475,8 @@ export class Renderer {
     }
 
     // The instrument maps are measurements, not photographs: no lens effects on them.
-    const view = VIEWS.indexOf(this.cfg.view);
+    // Seen from outside, the picture behind the craft is the plain one.
+    const view = this.cfg.view === 'chase' ? 0 : INSTRUMENTS.indexOf(this.cfg.view);
     const mapView = view > 0;
 
     // The craft the picture is taken from is itself in orbit, going the same
@@ -657,7 +658,7 @@ export class Renderer {
     // itself stays clean: it is next frame's history.
     let shown = sceneT;
     // (Development builds only, for now: a release build leaves the craft's model out altogether.)
-    if (import.meta.env.DEV && this.chase && this.staged) {
+    if (this.chase && this.staged) {
       this.craftLayer ??= createCraftLayer(gl, this.formats.scene);
       this.craftLayer.lay({ turn: craftTurn, eye: craftEye, metres: this.chase.metres, tanFov: cam.tanFov, craft: this.cfg.shot === 'arc' ? 1 : 2, time: (performance.now() / 1000) % 3600 }, sceneT, this.staged, CRAFT_GAIN);
       gl.bindVertexArray(this.vao);

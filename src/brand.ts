@@ -14,7 +14,7 @@ export const MARK_SVG =
 const SHOTS: ShotMode[] = ['arc', 'limb'];
 
 /** The key shown under the title bar while an instrument map is on screen. */
-const SCALES: Record<Exclude<ViewName, 'wfi'>, { title: string; ticks: [string, string, string]; note: string }> = {
+const SCALES: Record<Exclude<ViewName, 'wfi' | 'chase'>, { title: string; ticks: [string, string, string]; note: string }> = {
   spm: {
     title: 'SPM · line shift',
     ticks: ['−30% redder', '0', 'bluer +30%'],
@@ -72,7 +72,7 @@ export class Brand {
       this.tabs.set(shot, tab);
       nav.append(tab);
     }
-    // Second group: whose instrument is on screen.
+    // Second group: whose instrument is on screen, and after them the view of the craft from outside.
     const views = document.createElement('nav');
     views.setAttribute('aria-label', 'Instrument');
     for (const view of VIEWS) {
@@ -96,7 +96,7 @@ export class Brand {
     this.shown = visible;
     this.host.hidden = !visible;
     if (this.credit) this.credit.hidden = !visible;
-    if (this.scale) this.scale.hidden = !visible || this.currentView === 'wfi' || this.currentView === null;
+    if (this.scale) this.scale.hidden = !visible || this.currentView === 'wfi' || this.currentView === 'chase' || this.currentView === null;
   }
 
   /** Marks the tab of the framing in use; cheap enough to call every frame. */
@@ -109,8 +109,8 @@ export class Brand {
       this.currentView = view;
       for (const [name, tab] of this.viewTabs) tab.setAttribute('aria-pressed', String(name === view));
       if (this.scale) {
-        this.scale.hidden = !this.shown || view === 'wfi';
-        if (view !== 'wfi') {
+        this.scale.hidden = !this.shown || view === 'wfi' || view === 'chase';
+        if (view !== 'wfi' && view !== 'chase') {
           const key = SCALES[view];
           this.scale.dataset.view = view;
           this.scale.innerHTML =

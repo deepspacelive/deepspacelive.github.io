@@ -61,7 +61,7 @@ Set through the host's property panel or the query string, e.g. `index.html?qual
 | `speed` | `0.05` | Animation speed multiplier (the gas's drift); the orbits run on the real clock regardless |
 | `scale` | `0` | Fixed scene render scale (0–1]; `0` = dynamic resolution |
 | `shot` | `limb` | Whose picture is shown: `arc` or `limb`, the two craft low over the disk, `wide`, the one far outside and above it that sees the whole disk, or `edge`, the one outside and level with it that sees it edge-on, with the far side bent up over the hole and the underside bent up from below |
-| `view` | `wfi` | Which instrument: `wfi` photograph, `spm` line-shift map, `tir` temperature map, `xrm` X-ray map |
+| `view` | `wfi` | Which view: `wfi` photograph, `spm` line-shift map, `tir` temperature map, `xrm` X-ray map, or `chase`, the craft itself seen from outside (drag to go round it, scroll to come closer; `V` steps out and back) |
 | `orbit` | `1` | The sky turns as the craft goes round its orbit, in real time, and the other craft shows in the `limb` picture when it is in frame; `0` holds the sky still |
 | `ahead` | `0` | Hours to look ahead of the real clock (negative looks back): every orbit moves with it. `shot=edge&ahead=94` is SLV-4 in the disk's plane; `view=xrm&ahead=<n>` set just after one of Vesper's passages shows the flare |
 | `parallax` | `0` | Camera reacts to the pointer |

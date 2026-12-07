@@ -62,8 +62,11 @@ export const THEMES: Record<string, Theme> = {
 };
 
 /** The instruments whose picture can be put on screen, in the order the shader numbers them. */
-export const VIEWS = ['wfi', 'spm', 'tir', 'xrm'] as const;
-export type ViewName = (typeof VIEWS)[number];
+export const INSTRUMENTS = ['wfi', 'spm', 'tir', 'xrm'] as const;
+/** One more view is not an instrument's: the craft itself, seen from outside it. */
+export type ViewName = (typeof INSTRUMENTS)[number] | 'chase';
+/** Every view that can be picked. */
+export const VIEWS: readonly ViewName[] = [...INSTRUMENTS, 'chase'];
 
 export interface Config {
   quality: QualityName | 'auto';
@@ -257,7 +260,7 @@ export function loadConfig(search = location.search): Config {
     ahead: num(q.get('ahead'), DEFAULTS.ahead, -100000, 100000),
     motion: flag('motion', DEFAULTS.motion),
     orbit: flag('orbit', DEFAULTS.orbit),
-    view: (VIEWS.includes(q.get('view') as ViewName) ? q.get('view') : DEFAULTS.view) as ViewName,
+    view: (q.get('chase') === '1' && VIEWS.includes('chase') ? 'chase' : VIEWS.includes(q.get('view') as ViewName) ? q.get('view') : DEFAULTS.view) as ViewName,
     orbitStart: Number(q.get('phase') ?? DEFAULTS.orbitStart) || 0,
     doppler: num(q.get('doppler'), DEFAULTS.doppler, 0, 1),
     amber: num(q.get('amber'), DEFAULTS.amber, 0, 1),
