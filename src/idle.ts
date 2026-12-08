@@ -5,7 +5,7 @@
  * (`body.idle` in index.html): slow going out, quick coming back.
  */
 export function fadeWhenIdle(seconds: () => number): void {
-  const PANELS = '#brand, #probe, #dock, #credit, .lil-gui.lil-root';
+  const PANELS = '#brand, #systems, #probe, #dock, #credit, .lil-gui.lil-root';
   let timer = 0;
   const wake = (): void => {
     document.body.classList.remove('idle');

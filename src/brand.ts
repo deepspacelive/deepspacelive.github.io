@@ -1,5 +1,6 @@
 import groteskUrl from '@fontsource/space-grotesk/files/space-grotesk-latin-300-normal.woff2?inline';
-import { VIEWS, type ViewName } from './config';
+import type { Config, ViewName } from './config';
+import { SYSTEMS, systemAt } from './systems';
 import type { ShotMode } from './scene/camera';
 
 /**
@@ -10,46 +11,34 @@ import type { ShotMode } from './scene/camera';
 export const MARK_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-linecap="round"><defs><mask id="mark-far"><rect width="32" height="32" fill="#fff" stroke="none"/><circle cx="16" cy="16" r="8.5" fill="#000" stroke="none"/></mask></defs><circle cx="16" cy="16" r="7" stroke-width="1.4"/><g transform="rotate(-20 16 16)"><path mask="url(#mark-far)" d="M2 16A14 4.6 0 0 1 30 16" stroke-width="1.2"/><path d="M2 16A14 4.6 0 0 0 30 16" stroke-width="1.2"/></g></svg>';
 
-const SHOTS: ShotMode[] = ['arc', 'limb'];
-
-/** The key shown under the title bar while an instrument map is on screen. */
-const SCALES: Record<Exclude<ViewName, 'wfi' | 'chase'>, { title: string; ticks: [string, string, string]; note: string }> = {
-  spm: {
-    title: 'SPM · line shift',
-    ticks: ['−30% redder', '0', 'bluer +30%'],
-    note: 'Blue: gas coming towards the craft. Red: gas leaving, and everything close to the hole, where light reddens as it climbs away.',
-  },
-  tir: {
-    title: 'TIR · temperature seen',
-    ticks: ['1500 K', '4000 K', '6500 K'],
-    note: "The gas's own heat. The outer gas is a third as bright as the core, so it stays in view here where the other instruments lose it.",
-  },
-  xrm: {
-    title: 'XRM · iron line energy',
-    ticks: ['4.5 keV', '6.4 keV', '8.3 keV'],
-    note: 'The corona hugging the hole, and the inner gas it lights. The outer disk reflects too little to show. Hawking radiation is not in this picture: this hole glows at about 6 × 10⁻¹⁶ K, in waves longer than its own width, far beyond any detector.',
-  },
-};
-
 /**
- * Title bar, top-left: the mark and wordmark, then one tab per camera framing.
+ * Title bar, top-left: the mark and wordmark, the system on watch (a list drops from it to move to another),
+ * then a tab for each craft there. Which of a craft's cameras is on screen is chosen on the craft's own card.
  * It wears the same glass as the other panels and hides together with them.
  */
 export class Brand {
   private readonly tabs = new Map<ShotMode, HTMLButtonElement>();
   private current: ShotMode | null = null;
-  private readonly viewTabs = new Map<ViewName, HTMLButtonElement>();
   private currentView: ViewName | null = null;
+  /** True while the view on screen is a map that has a key. */
+  private keyed = false;
   private readonly scale = document.getElementById('scale');
   private shown = true;
   /** The copyright line in the bottom-right corner; it shows and hides with the bar. */
   private readonly credit = document.getElementById('credit');
+  /**
+   * The list of systems. It hangs under the bar but is not inside it: glass inside glass has nothing of the
+   * picture left to blur.
+   */
+  private readonly menu = document.createElement('div');
+  private menuButton: HTMLButtonElement | null = null;
 
   constructor(
     private readonly host: HTMLElement,
-    pick: (shot: ShotMode) => void,
-    pickView: (view: ViewName) => void,
-    about: () => void,
+    private readonly pick: (shot: ShotMode) => void,
+    private readonly about: () => void,
+    private scene: Config['scene'],
+    private readonly pickScene: (scene: Config['scene']) => void,
   ) {
     // The wordmark's face travels inside the page: wallpaper hosts run offline.
     const face = new FontFace('Space Grotesk', `url(${groteskUrl}) format('woff2')`, { weight: '300' });
@@ -60,50 +49,115 @@ export class Brand {
     const logo = document.createElement('button');
     logo.type = 'button';
     logo.className = 'logo';
-    logo.title = 'About this system';
+    logo.title = 'Notes on this system';
     logo.addEventListener('click', () => {
       about();
       logo.blur();
     });
     logo.innerHTML = `${MARK_SVG}<span class="word">deepspace<b>live</b></span>`;
-    const nav = document.createElement('nav');
-    nav.setAttribute('aria-label', 'Camera framing');
-    for (const shot of SHOTS) {
-      const tab = document.createElement('button');
-      tab.type = 'button';
-      tab.textContent = shot;
-      tab.addEventListener('click', () => {
-        pick(shot);
-        tab.blur(); // keep 1 / 2 / 0 / H working after a click
-      });
-      this.tabs.set(shot, tab);
-      nav.append(tab);
-    }
-    // Second group: whose instrument is on screen, and after them the view of the craft from outside.
-    const views = document.createElement('nav');
-    views.setAttribute('aria-label', 'Instrument');
-    for (const view of VIEWS) {
-      const tab = document.createElement('button');
-      tab.type = 'button';
-      tab.textContent = view;
-      tab.addEventListener('click', () => {
-        pickView(view);
-        tab.blur();
-      });
-      this.viewTabs.set(view, tab);
-      views.append(tab);
-    }
-    host.append(logo, nav, views);
+    host.append(logo);
     host.hidden = false;
     if (this.credit) this.credit.hidden = false;
+    this.menu.id = 'systems';
+    this.menu.setAttribute('role', 'listbox');
+    this.menu.setAttribute('aria-label', 'System');
+    this.menu.hidden = true;
+    document.body.append(this.menu);
+    // Anything else that is pressed puts the list away.
+    window.addEventListener('pointerdown', (e) => {
+      if (this.menu.hidden || !(e.target instanceof Node)) return;
+      if (!this.menu.contains(e.target) && !this.menuButton?.contains(e.target)) this.openMenu(false);
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !this.menu.hidden) this.openMenu(false);
+    });
+    window.addEventListener('resize', () => this.openMenu(false));
+    this.layout();
+  }
+
+  private openMenu(open: boolean): void {
+    this.menu.hidden = !open;
+    if (open && this.menuButton) {
+      // Under its entry, and no further right than the bar's own margin leaves room for.
+      const at = this.menuButton.getBoundingClientRect();
+      const bar = this.host.getBoundingClientRect();
+      this.menu.style.left = `${Math.max(bar.left, Math.min(at.left, window.innerWidth - bar.left - this.menu.offsetWidth))}px`;
+      this.menu.style.top = `${bar.bottom + 6}px`;
+    }
+    this.menuButton?.setAttribute('aria-expanded', String(open));
+  }
+
+  /** Moves the bar to another system: its craft and their instruments replace the last one's. */
+  setScene(scene: Config['scene']): void {
+    if (scene === this.scene) return;
+    this.scene = scene;
+    this.layout();
+  }
+
+  /** Two groups after the mark, the wider choice first: which system, then which craft there. */
+  private layout(): void {
+    for (const old of this.host.querySelectorAll('nav')) old.remove();
+    this.tabs.clear();
+    this.current = null;
+    this.currentView = null;
+    const group = (label: string): HTMLElement => {
+      const nav = document.createElement('nav');
+      nav.setAttribute('aria-label', label);
+      this.host.append(nav);
+      return nav;
+    };
+    const tab = (nav: HTMLElement, text: string, title: string, act: () => void): HTMLButtonElement => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = text;
+      if (title) b.title = title;
+      b.addEventListener('click', () => {
+        act();
+        b.blur(); // keep 1 / 2 / 0 / H working after a click
+      });
+      nav.append(b);
+      return b;
+    };
+    const here = systemAt(this.scene);
+    // The system is one entry that names where the page is; the others wait in the list under it.
+    this.openMenu(false);
+    const system = group('System');
+    this.menuButton = tab(system, here.label, 'Move to another system', () => this.openMenu(this.menu.hasAttribute('hidden')));
+    this.menuButton.className = 'pick';
+    this.menuButton.setAttribute('aria-haspopup', 'listbox');
+    this.menuButton.setAttribute('aria-expanded', 'false');
+    this.menu.replaceChildren(
+      ...SYSTEMS.map((system) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.setAttribute('role', 'option');
+        b.setAttribute('aria-selected', String(system.scene === this.scene));
+        b.innerHTML = `<span>${system.label}</span><small>${system.title}</small>`;
+        b.addEventListener('click', () => {
+          this.openMenu(false);
+          this.pickScene(system.scene);
+        });
+        return b;
+      }),
+    );
+    // Beside it, the notes on the system the page is at.
+    tab(system, 'notes', `Notes on this system: ${here.title.charAt(0).toLowerCase()}${here.title.slice(1)}`, () => this.about());
+    const craft = group('Craft');
+    for (const c of here.craft) {
+      const b = tab(craft, c.label, c.title, () => c.shot && this.pick(c.shot));
+      // A system with one craft has nothing to choose: its tab only says who is looking.
+      if (c.shot) this.tabs.set(c.shot, b);
+      else b.setAttribute('aria-pressed', 'true');
+    }
   }
 
   setVisible(visible: boolean): void {
     if (visible === this.shown) return;
     this.shown = visible;
     this.host.hidden = !visible;
+    if (!visible) this.openMenu(false);
     if (this.credit) this.credit.hidden = !visible;
-    if (this.scale) this.scale.hidden = !visible || this.currentView === 'wfi' || this.currentView === 'chase' || this.currentView === null;
+    if (this.scale) this.scale.hidden = !visible || !this.keyed;
   }
 
   /** Marks the tab of the framing in use; cheap enough to call every frame. */
@@ -114,12 +168,14 @@ export class Brand {
     }
     if (view !== this.currentView) {
       this.currentView = view;
-      for (const [name, tab] of this.viewTabs) tab.setAttribute('aria-pressed', String(name === view));
+      // The key to the map on screen; a camera that takes a plain picture has none.
+      const key = systemAt(this.scene).cameras.find((c) => c.view === view)?.scale;
+      this.keyed = key !== undefined;
       if (this.scale) {
-        this.scale.hidden = !this.shown || view === 'wfi' || view === 'chase';
-        if (view !== 'wfi' && view !== 'chase') {
-          const key = SCALES[view];
+        this.scale.hidden = !this.shown || !key;
+        if (key) {
           this.scale.dataset.view = view;
+          this.scale.dataset.scene = this.scene;
           this.scale.innerHTML =
             `<div class="label">${key.title}</div><div class="bar"></div>` +
             `<div class="label ticks">${key.ticks.map((t) => `<span>${t}</span>`).join('')}</div><p>${key.note}</p>`;

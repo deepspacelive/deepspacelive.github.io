@@ -1,5 +1,8 @@
 import session from './jupiter.session.json';
 import processorCode from './loopromeda-processor.js?raw';
+import { PulsarVoice } from './pulsar';
+import type { PulsarState } from '../scene/pulsar';
+import { PULSE_SIGMA } from '../scene/pulsar';
 
 /**
  * Background ambience, synthesised live by Loopromeda's audio engine running
@@ -22,6 +25,38 @@ export class Ambience {
   private closeness = 0;
   private enabled = false;
   private held = false;
+  /** Which system is listened to. Each has its own voice; only the one on watch is let through. */
+  private scene: 'hole' | 'pulsar' = 'hole';
+  private holeBus: GainNode | null = null;
+  private pulsar: PulsarVoice | null = null;
+
+  /** Moves the listening to another system: its sound comes up as the last one's goes down. */
+  setScene(scene: 'hole' | 'pulsar'): void {
+    if (scene === this.scene) return;
+    this.scene = scene;
+    this.applyScene(0.8);
+  }
+
+  /** Call once a frame at the pulsar, with where its field stands (see PulsarVoice.follow). */
+  followPulsar(state: PulsarState): void {
+    if (this.scene === 'pulsar' && this.context?.state === 'running') this.pulsar?.follow(state.field, state.toPulse, state.nextPulse, PULSE_SIGMA);
+  }
+
+  private applyScene(seconds: number): void {
+    const { context, gain, holeBus } = this;
+    if (!context || !gain || !holeBus) return;
+    const now = context.currentTime;
+    if (this.scene === 'pulsar' && !this.pulsar) {
+      this.pulsar = new PulsarVoice(context);
+      this.pulsar.out.connect(gain);
+    }
+    const glide = (param: AudioParam, value: number): void => {
+      if (seconds > 0) param.setTargetAtTime(value, now, seconds / 3);
+      else param.value = value;
+    };
+    glide(holeBus.gain, this.scene === 'hole' ? 1 : 0);
+    if (this.pulsar) glide(this.pulsar.out.gain, this.scene === 'pulsar' ? 1 : 0);
+  }
 
   /** Turns the ambience on or off; safe to call repeatedly. */
   setEnabled(on: boolean): void {
@@ -144,12 +179,15 @@ export class Ambience {
     high.frequency.value = 900;
     const place = context.createGain();
     this.place = { low, high, level: place };
-    node.connect(low).connect(high).connect(place).connect(gain).connect(context.destination);
+    const holeBus = context.createGain();
+    node.connect(low).connect(high).connect(place).connect(holeBus).connect(gain).connect(context.destination);
     gain.connect(analyser);
     this.context = context;
     this.gain = gain;
     this.analyser = analyser;
+    this.holeBus = holeBus;
     this.applyCloseness(0);
+    this.applyScene(0);
 
     // Separate left and right taps for the spectrogram and the phase scope.
     const splitter = context.createChannelSplitter(2);

@@ -1,6 +1,8 @@
 import { createCraftView } from './craft3d';
 import { createSheet, entries as list, type Sheet } from './sheet';
+import type { Config } from './config';
 import { CRAFT_RADIUS, clockRate, orbitPeriod, orbitSpeed, RS_SECONDS } from './scene/orbit';
+import { CRAFT_RANGE, ORBIT_SECONDS, ORBIT_SPEED, STAR } from './scene/pulsar';
 
 /** How the craft is put together, from the side the heat comes from to the side it leaves by. */
 const PARTS: [string, string][] = [
@@ -69,50 +71,141 @@ const SPEC: [string, string][] = [
   ['Moving parts', 'Wheels and engine gimbals. Nothing unfolds.'],
 ];
 
-/** One row per craft, reckoned from the same orbit model the picture uses. */
-function fleet(): string {
-  const row = (name: string, orbit: string, r: number): string => {
-    const hours = (orbitPeriod(r) * RS_SECONDS) / 3600;
-    return `<tr><td>${name}</td><td>${orbit}</td><td>${r.toFixed(2)} rs</td><td>${hours.toFixed(0)} h</td><td>${orbitSpeed(r).toFixed(2)} c</td><td>×${clockRate(r).toFixed(3)}</td></tr>`;
-  };
-  return (
-    '<table class="fleet"><thead><tr><th>Craft</th><th>Orbit</th><th>Radius</th><th>Period</th><th>Speed</th><th>Clock</th></tr></thead><tbody>' +
-    row('SLV-1', 'Arc', CRAFT_RADIUS.arc) +
-    row('SLV-2', 'Limb', CRAFT_RADIUS.limb) +
-    '</tbody></table>'
-  );
+const NOTE =
+  '<p class="note">What is invented: a tile that stays a mirror at 2300 K, about a third beyond what the best real refractories bear; and a place above the disk to hold it in. The tide, for once, is no trouble: a hole this heavy pulls on the two ends of a four-metre craft less than a billionth of a gravity apart. The heat figures are worked from the disk this page draws (6000 K at its inner edge) and are rough.</p>';
+
+// ---- the same craft, fitted for the pulsar. One craft was designed and is built the same wherever it goes:
+// what changes with the mission is which windows and detectors it is given, and how it is flown.
+
+/** The star's light on the craft, in watts on a square metre. */
+const STARLIGHT = 5.670e-8 * STAR.kelvin ** 4 * ((STAR.radius * STAR.rsKm) / STAR.rangeKm) ** 2;
+
+/** The parts that are not as at the hole. Any part not named here is the hole's. */
+const PULSAR_PARTS: Record<string, string> = {
+  Attitude: 'Its belt lies along its orbit, with the two cameras in it turned to the star. Its axis stands square to that: the window at the bottom looks out along the star’s own axis, at empty sky, and the cap at the sky the other way. There is no floor of heat here to turn a face from, only one point of light, and the belt is what faces it.',
+  Tiles: 'The same mirror, with little to do. The star’s light is nearly all ultraviolet, which the tiles soak up and do not send back, and there is so little of it that they need not: the skin settles at about the heat of a kitchen oven.',
+  'Under the tiles': 'Posts, foils and joints as built. Here they keep the craft’s own warmth in more than the star’s out.',
+  Belt: 'A band of carbon round the middle, a little proud of the tiles. Everything that has to look out or push is set into it, and nothing else breaks the skin: two camera windows towards the star, the panel of cells between them, an engine at each end of the line of flight, four blocks of small jets, and the X-ray tiles.',
+  'The eye': 'Shut. Nothing is below the craft here. The photometer is fed from the telescope instead.',
+  Windows: 'The telescope does the looking: from this far the star is twenty seconds of arc across, and only half a metre of glass shows it as a ball. Its gold window is changed for one that passes all the light the eye sees. The wide camera, through its small port, sees the star as one point among the others and is used to find it and hold it.',
+  Cells: 'At the hole the cells are lit by the glow of the hot tiles’ backs. Here the tiles do not glow. One panel of the belt, between the cameras, is cells that face the star through a window of their own.',
+  Mast: 'One fixed spar at the back of the table. The magnetometer rides on an arm off it and reads the star’s field going round, which is the tone in the sound. The two whiskers are the radio receiver: they hear a beam cross the craft, and no more of it than how strong it is. The strobe is dark: there is no second craft to range.',
+};
+
+const PULSAR_FLYING: [string, string][] = [
+  ['Holding the star', 'The telescope’s field is a few hundredths of a degree. Reaction wheels hold the star in it, steered by the wide camera and the star trackers; the craft turns once for each time it goes round, to keep its cameras on the star.'],
+  ['Keeping to the equator', 'The beams are a degree wide and sweep the star’s equator. The engines fire a little each week to keep the orbit’s tilt under half a degree. Past that the craft would hear nothing.'],
+  ['The field going round', `The star’s field sweeps over the craft at a quarter of the speed of light and sets up thousands of volts across each metre of it. The skin is one conductor, bonded tile to tile, and everything inside sits within it as in a cage. The whiskers and the magnetometer’s arm are the only things outside.`],
+  ['Through the beams', 'Twice in each turn of the star the craft passes through the stream of fast particles that leaves from above a pole, for a few seconds. The receivers are shut for the worst of it and the electronics ride it out behind the ball’s own mass. That they can is the one thing about this craft that is invented outright.'],
+  ['Talking to home', 'The antenna looks out of the cap, along the star’s axis: home is in reach whenever it lies on that side of the sky.'],
+];
+
+/** What it carries here: code, name, how it is used at the pulsar, and where that shows on this page ('' = nowhere, '—' = not used). */
+const PULSAR_PAYLOAD: [string, string, string, string][] = [
+  ['NAC', 'Narrow-angle camera', 'The half-metre telescope. Here it takes the picture: it is the only eye on the craft that shows the star as a ball. It tells some seventy points apart across it, and the picture is as soft as that.', 'The picture itself'],
+  ['WFI', 'Wide-field imager', 'Sees the star as a point. Finds it, and holds the telescope on it.', ''],
+  ['SPM', 'Spectro-polarimeter', 'Used for its other half: not the shift of the lines but the direction the light is polarised in, which in a field this strong is the direction of the field.', 'The POL view'],
+  ['XRM', 'X-ray monitor', 'The same tiles in the belt, fitted for far softer X-rays. They find the bite that circling protons take out of the spectrum, whose energy is the field’s strength, and the warm ground round each pole.', 'The XRM view'],
+  ['PWS', 'Plasma-wave sensor', 'The mast’s two whiskers, as a radio receiver. Two wires make no picture: they give the power coming in, moment by moment, and that is the record of the pulses.', 'The RAD view · the pulse in the sound'],
+  ['MAG', 'Magnetometer', 'The star’s field where the craft is, going round with the star: its strength and its direction.', 'The tone in the sound · the field reading'],
+  ['PHOT', 'Fast photometer', 'The star’s whole brightness, a thousand readings a second, fed from the telescope. It rises and falls as the dark belt comes round.', 'The star-light curve'],
+  ['CLK', 'Clock experiment', 'Compares the craft’s clock with one far away. This far out the two differ by a second or two a day.', 'The two clocks'],
+  ['AST', 'Star trackers', 'Two small cameras on the table that read the craft’s attitude from the stars.', 'Roll and pitch'],
+  ['DID', 'Impact detector', 'The films under the tiles. Here they count what the beams throw at the craft.', ''],
+  ['TIR', 'Thermal imager', 'Not used. It sees warmth, and this surface is far too hot for it: its light is all at the other end, in the ultraviolet.', '—'],
+  ['TGR', 'Tidal gradiometer', 'Not used. This far out the star pulls the two sides of the craft apart by less than the instrument can feel.', '—'],
+];
+
+const PULSAR_SPEC: [string, string][] = [
+  ['Size', 'A ball 4.0 m across · mast 1.6 m'],
+  ['Attitude', 'Belt along the orbit, cameras to the star · held by wheels'],
+  ['Heat', `About ${(STARLIGHT / 1000).toFixed(0)} kW on every square metre that faces the star · skin near ${(Math.round((STARLIGHT / (4 * 5.670e-8)) ** 0.25 / 50) * 50).toFixed(0)} K`],
+  ['Cameras', 'In the belt, towards the star · telescope: 0.5 m, takes the picture · wide: finder'],
+  ['Power', 'A panel of cells in the belt, facing the star'],
+  ['Link', 'Antenna in the cap · the whiskers on the mast are the radio receiver'],
+  ['Thrust', 'Two ion engines in the belt, one each way along the orbit · ten clusters of small jets, in two rings'],
+  ['Moving parts', 'Wheels and engine gimbals. Nothing unfolds.'],
+];
+
+const PULSAR_NOTE =
+  '<p class="note">What is invented: electronics that live through the beams, twice in every turn of the star. Everything else here is the craft as it was built for the hole, with less asked of it: a few hundredths of the heat, and no tide to speak of. The figures are worked from the star this page draws and are rough.</p>';
+
+/** One craft's line in the table at the head of the sheet. */
+const row = (cells: string[]): string => `<tr>${cells.map((c) => `<td>${c}</td>`).join('')}</tr>`;
+const table = (rows: string): string =>
+  `<table class="fleet"><thead><tr><th>Craft</th><th>Orbit</th><th>Radius</th><th>Period</th><th>Speed</th><th>Clock</th></tr></thead><tbody>${rows}</tbody></table>`;
+
+/** What differs from one system to the next in the craft's notes. */
+interface Fit {
+  sub: string;
+  lead: string[];
+  fleet: string;
+  parts: [string, string][];
+  flying: [string, string][];
+  payload: [string, string, string, string][];
+  note: string;
+  spec: [string, string][];
 }
 
-const NOTE =
-  '<p class="note">What is invented: a tile that stays a mirror at 2300 K, about a third beyond what the best real refractories bear; and a place above the disk to hold it in. The tide, for once, is no trouble: a hole this heavy pulls on the two ends of a four-metre craft less than a billionth of a gravity apart. The heat figures are worked from the disk this page draws (6000 K at its inner edge) and are rough.</p></section>';
+const holeRow = (name: string, orbit: string, r: number): string =>
+  row([name, orbit, `${r.toFixed(2)} rs`, `${((orbitPeriod(r) * RS_SECONDS) / 3600).toFixed(0)} h`, `${orbitSpeed(r).toFixed(2)} c`, `×${clockRate(r).toFixed(3)}`]);
+
+const FITS: Record<Config['scene'], () => Fit> = {
+  hole: () => ({
+    sub: 'Observer craft · design notes · as flown at the hole',
+    lead: [
+      'A ball of small mirror tiles, four metres across. A belt round its middle carries two cameras that look at the hole and an engine at each end of its line of flight; a flat cap sunk into its top looks at the black sky; and one spar rises from the cap. Nothing on it unfolds.',
+      'It is built round one number. Just above the disk, about three million watts fall on every square metre that faces down, some two thousand times full sunlight at the Earth, and they come from the whole floor at once, not from one point. Nothing that is not mirror may be shown to that, nothing bigger than a hand may look at it, and no screen held out on one side can keep it off. So the craft is closed all round and open only upward.',
+      'Two were built for the hole, and both fly low over the disk. They are drawn held above it, which no real orbit allows: an orbit lies in a plane through the hole, and a craft above the disk now would have to go down through the gas half an orbit later. Neither hovers, since nothing could at this range: each one orbits, and the picture on this page is drawn from its moving seat, so the hole stands still and the sky turns.',
+    ],
+    fleet: table(holeRow('SLV-1', 'Arc', CRAFT_RADIUS.arc) + holeRow('SLV-2', 'Limb', CRAFT_RADIUS.limb)),
+    parts: PARTS,
+    flying: FLYING,
+    payload: PAYLOAD,
+    note: NOTE,
+    spec: SPEC,
+  }),
+  pulsar: () => ({
+    sub: 'Observer craft · design notes · as flown at the pulsar',
+    lead: [
+      'The same ball of small mirror tiles, four metres across, that flies at the hole: a belt round its middle with two cameras and an engine at each end of its line of flight, a flat cap sunk into its top, one spar. Nothing on it unfolds. A third was built, and sent here.',
+      `It was built for a floor of fire, and here there is none. The star is one point of light, ${(STARLIGHT / 1361).toFixed(0)} times as bright as the Sun from the Earth, and the craft could face it with any side. What it was not built for is everything else about the place: a magnetic field that goes round a quarter as fast as light, two beams of fast particles that cross it in every turn, and a subject so small that only its telescope can make a ball of it.`,
+      'So nothing was added to the craft, and a good deal was changed inside it: which windows it wears, which band its X-ray tiles are cut for, and what each instrument is asked to do. The list below is the craft as fitted for this star.',
+    ],
+    fleet: table(row(['SLV-3', 'Equatorial', `${(STAR.rangeKm / 1000).toFixed(0)} × 10³ km`, `${(ORBIT_SECONDS / 60).toFixed(0)} min`, `${ORBIT_SPEED.toFixed(4)} c`, `×${Math.sqrt(1 - 1.5 / CRAFT_RANGE).toFixed(5)}`])),
+    parts: PARTS.map(([name, text]) => [name, PULSAR_PARTS[name] ?? text]),
+    flying: PULSAR_FLYING,
+    payload: PULSAR_PAYLOAD,
+    note: PULSAR_NOTE,
+    spec: PULSAR_SPEC,
+  }),
+};
 
 /**
  * The craft's design notes, as a sheet laid over the picture. It tells the
  * setting behind the card: how the craft is built, how it is flown, and which
- * instrument is behind each thing the page shows.
+ * instrument is behind each thing the page shows. The craft is one design; what it
+ * is fitted with and how it is flown differ with the system, so each system has its own sheet.
  * The drawing at its head is the card's craft again, this time as a model
  * that can be turned by dragging.
  */
-export function createDossier(system: () => void): Sheet {
+export function createDossier(scene: Config['scene']): Sheet {
+  const fit = FITS[scene]();
   const sheet = createSheet({
     title: 'Kestrel',
-    sub: 'Observer craft · design notes',
-    other: { label: 'The system', open: system },
+    sub: fit.sub,
     body:
       '<div class="lead"><figure><figcaption class="label">Drag · scroll to zoom · double-click resets</figcaption></figure>' +
-      '<div><p>A ball of small mirror tiles, four metres across. A belt round its middle carries two cameras that look at the hole and an engine at each end of its line of flight; a flat cap sunk into its top looks at the black sky; and one spar rises from the cap. Nothing on it unfolds.</p>' +
-      '<p>It is built round one number. Just above the disk, about three million watts fall on every square metre that faces down, some two thousand times full sunlight at the Earth, and they come from the whole floor at once, not from one point. Nothing that is not mirror may be shown to that, nothing bigger than a hand may look at it, and no screen held out on one side can keep it off. So the craft is closed all round and open only upward.</p>' +
-      '<p>Two were built, and both fly low over the disk. They are drawn held above it, which no real orbit allows: an orbit lies in a plane through the hole, and a craft above the disk now would have to go down through the gas half an orbit later. Neither hovers, since nothing could at this range: each one orbits, and the picture on this page is drawn from its moving seat, so the hole stands still and the sky turns.</p>' +
-      `${fleet()}</div></div>` +
-      `<section><h3 class="label">How it is built</h3><dl class="parts">${list(PARTS)}</dl></section>` +
-      `<section><h3 class="label">How it is flown</h3><dl class="parts">${list(FLYING)}</dl></section>` +
+      `<div>${fit.lead.map((p) => `<p>${p}</p>`).join('')}${fit.fleet}</div></div>` +
+      `<section><h3 class="label">How it is built</h3><dl class="parts">${list(fit.parts)}</dl></section>` +
+      `<section><h3 class="label">How it is flown</h3><dl class="parts">${list(fit.flying)}</dl></section>` +
       '<section><h3 class="label">What it carries</h3><table class="payload"><tbody>' +
-      PAYLOAD.map(([code, name, what, shown]) => `<tr><th>${code}</th><td><b>${name}</b>${what}</td><td class="label">${shown}</td></tr>`).join('') +
+      fit.payload.map(([code, name, what, shown]) => `<tr><th>${code}</th><td><b>${name}</b>${what}</td><td class="label">${shown}</td></tr>`).join('') +
       '</tbody></table></section>' +
-      '<section><h3 class="label">Lineage</h3><p>No craft like this has flown, and none has been near a black hole. But almost every part of it has a real ancestor.</p>' +
+      '<section><h3 class="label">Lineage</h3><p>No craft like this has flown, and none has been near a black hole or a neutron star. But almost every part of it has a real ancestor.</p>' +
       `<dl class="parts">${list(LINEAGE)}</dl>` +
-      NOTE +
-      `<section><h3 class="label">Specification</h3><dl class="spec">${list(SPEC)}</dl></section>`,
+      `${fit.note}</section>` +
+      `<section><h3 class="label">Specification</h3><dl class="spec">${list(fit.spec)}</dl></section>`,
   });
   sheet.dialog.querySelector('figure')!.prepend(createCraftView().canvas);
   return sheet;

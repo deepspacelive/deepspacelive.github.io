@@ -1,8 +1,9 @@
 import { PRESETS, THEMES, resolveQuality, type Config, type QualityName, type QualityPreset } from '../config';
 import { Program } from '../gl/program';
 import { createTarget, destroyTarget, pickFormats, type HdrFormats, type Target } from '../gl/target';
-import { computeCamera, type CameraState } from '../scene/camera';
+import { computeCamera, pulsarCamera, type CameraState } from '../scene/camera';
 import type { Vec3 } from '../scene/layout';
+import { CRAFT_RANGE, PULSE_SIGMA, pulsarState, SEEN_PERIOD, TELESCOPE, type PulsarState } from '../scene/pulsar';
 import { companionPosition, CRAFT_RADIUS, craftPhase, missionSeconds, orbitSpeed, starState } from '../scene/orbit';
 import { INSTRUMENTS } from '../config';
 import { DynRes } from './dynres';
@@ -155,8 +156,9 @@ export class Renderer {
     performance.mark('dsl:noise-end');
 
     const vs = 'fullscreen.vert.glsl';
-    this.scene = new Program(gl, vs, 'scene.frag.glsl', {
+    this.scene = new Program(gl, vs, cfg.scene === 'pulsar' ? 'pulsar.frag.glsl' : 'scene.frag.glsl', {
       BH_STEPS: p.bhSteps,
+      PULSAR_STEPS: Math.round(p.bhSteps * 1.6),
       DISK_OCT: p.diskOctaves,
       DISK_MAX_SAMPLES: p.diskMaxSamples,
       DISK_NEAR_SPACING: p.diskNearSpacing.toFixed(4),
@@ -222,12 +224,20 @@ export class Renderer {
   craft: { name: string; x: number; y: number; range: number }[] = [];
   /** Where Vesper, the orbiting star, shows in the frame (-1..1 each way), or null when it is hidden or out of it. */
   vesper: { x: number; y: number } | null = null;
+  /**
+   * Where the pulsar shows (-1..1 each way) when the craft is looked at from outside: through that lens it is one
+   * point among the stars, and wants picking out. Null in the craft's own picture, which it fills, and when it
+   * is behind the eye or out of the frame.
+   */
+  pulsarAt: { x: number; y: number } | null = null;
 
   /** How far round its orbit the craft on screen has gone, in radians. */
   orbitPhase = 0;
 
   /** The camera of the last rendered frame. */
   camera: CameraState | null = null;
+  /** Where the pulsar's field stood in the last rendered frame; null at the hole. */
+  pulsar: PulsarState | null = null;
   /** Set to look at the craft from outside: where the eye stands round it. Null for the craft's own picture. */
   chase: { yaw: number; pitch: number; metres: number } | null = null;
   private craftLayer: CraftLayer | null = null;
@@ -437,7 +447,15 @@ export class Renderer {
     const jitter = [j[0] * temporal, j[1] * temporal];
     const phase = still ? this.cfg.phase : LATTICE_PHASE[this.frame % LATTICE_PHASE.length] * temporal;
     const star = starState(mission, this.orbitPhase);
-    const cam = (this.camera = computeCamera(time, pointerX, pointerY, this.canvas.width / this.canvas.height, this.cfg.shot, this.cfg.look, this.cfg.zoom, star.pos));
+    const pulsar = this.cfg.scene === 'pulsar';
+    const aspect = this.canvas.width / this.canvas.height;
+    const cam = (this.camera = pulsar ? pulsarCamera(aspect, this.cfg.zoom) : computeCamera(time, pointerX, pointerY, aspect, this.cfg.shot, this.cfg.look, this.cfg.zoom, star.pos));
+    // The star turns, and the craft goes round it, on the real clock; a frozen capture reads the given time instead.
+    // (Read before the eye is turned to look at the craft: the craft is where the picture is taken from.)
+    const field = (this.pulsar = pulsar ? pulsarState(still ? time : mission, cam.pos, !still) : null);
+    if (field) this.orbitPhase = field.orbit;
+    const eyeRange = Math.hypot(...cam.pos);
+    const flatRange = Math.hypot(cam.pos[0], cam.pos[2]);
     // Step outside: the eye stands a few craft-lengths off and looks back at the craft. At the picture's scale
     // that is no distance at all, so the eye stays where the craft is and only the way it looks changes: turned
     // by `yaw` about the vertical and tipped by `pitch`.
@@ -445,8 +463,8 @@ export class Renderer {
     const craftEye: [number, number, number] = [0, 0, 0];
     if (this.chase) {
       const m = cam.mat;
-      // The eye turns about the true vertical, square to the disk. "Ahead" is the way the picture itself looks,
-      // levelled: the craft's cameras are what take the picture, so the bridge that carries them points there.
+      // The eye turns about the true vertical, square to the disk, and is counted from the way the picture itself
+      // looks, levelled: stepping outside begins from behind the craft's own view.
       const U = [0, 1, 0];
       const flat = Math.hypot(m[6], m[8]) || 1;
       const F = [m[6] / flat, 0, m[8] / flat];
@@ -459,8 +477,23 @@ export class Renderer {
       // The craft's own axes, in the picture's: it hangs behind its shield, which faces down at the disk and
       // leans towards the hole (see TILT in craft3d.ts).
       const st = Math.sin(TILT), ct = Math.cos(TILT);
-      const axes = [[0, 1, 2].map((i) => st * F[i] - ct * U[i]), [0, 1, 2].map((i) => ct * F[i] + st * U[i]), R];
       const dot = (a: number[], b: number[]): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+      // The craft itself faces the hole, not the middle of its picture, which is aimed a little to one side:
+      // its belt then lies along its orbit, an engine at each end of the line it flies.
+      const H = [-cam.pos[0] / flatRange, 0, -cam.pos[2] / flatRange];
+      let axes = [[0, 1, 2].map((i) => st * H[i] - ct * U[i]), [0, 1, 2].map((i) => ct * H[i] + st * U[i]), [-H[2], 0, H[0]]];
+      if (pulsar) {
+        // At the pulsar it flies as it does at the hole, with the star where the hole was: the two cameras in
+        // its belt look at the star along the same line of sight, fifteen degrees below the belt, and the cap
+        // looks at the sky a quarter-turn away from it. A ball of mirror does not mind which side the heat is on.
+        const S = cam.pos.map((v) => -v / eyeRange);
+        const lean = dot(U, S);
+        const up = U.map((v, i) => v - lean * S[i]);
+        const ul = Math.hypot(up[0], up[1], up[2]);
+        for (let i = 0; i < 3; i++) up[i] /= ul;
+        const right = [S[1] * up[2] - S[2] * up[1], S[2] * up[0] - S[0] * up[2], S[0] * up[1] - S[1] * up[0]];
+        axes = [[0, 1, 2].map((i) => st * S[i] - ct * up[i]), [0, 1, 2].map((i) => ct * S[i] + st * up[i]), right];
+      }
       for (let j = 0; j < 3; j++) {
         craftTurn[3 * j] = dot(vr, axes[j]);
         craftTurn[3 * j + 1] = dot(vu, axes[j]);
@@ -478,6 +511,8 @@ export class Renderer {
     // Seen from outside, the picture behind the craft is the plain one.
     const view = this.cfg.view === 'chase' ? 0 : INSTRUMENTS.indexOf(this.cfg.view);
     const mapView = view > 0;
+    // A mirror telescope has no colour fringes and no streaking lens: the pulsar's picture is taken without them.
+    const plainLens = mapView || (pulsar && !this.chase);
 
     // The craft the picture is taken from is itself in orbit, going the same
     // way round as the gas, at the speed of its radius.
@@ -485,7 +520,7 @@ export class Renderer {
     // (Not when the craft is looked at from outside. Its speed, a fifth of light's, drags everything in the
     // picture a dozen degrees towards the way it is going: the hole is then not where the craft's bridge points,
     // nor the disk square under its shield, and the craft looks askew against its own surroundings.)
-    if (this.cfg.motion && this.cfg.orbit && !this.chase) {
+    if (this.cfg.motion && this.cfg.orbit && !this.chase && !pulsar) {
       const flat = Math.hypot(cam.pos[0], cam.pos[2]);
       const v = orbitSpeed(CRAFT_RADIUS[this.cfg.shot]);
       craftVel = [(-cam.pos[2] / flat) * v, 0, (cam.pos[0] / flat) * v];
@@ -529,7 +564,7 @@ export class Renderer {
     let craftDir: [number, number, number] = [0, 0, 1];
     let craftColor: [number, number, number] = [0, 0, 0];
     this.companion = null;
-    if (this.cfg.shot === 'limb' && this.cfg.orbit) {
+    if (this.cfg.shot === 'limb' && this.cfg.orbit && !pulsar) {
       const p = companionPosition(mission);
       const v = [p[0] - cam.pos[0], p[1] - cam.pos[1], p[2] - cam.pos[2]];
       const range = Math.hypot(v[0], v[1], v[2]);
@@ -583,8 +618,16 @@ export class Renderer {
     const pointWidth = Math.max(sceneScale, 0.6875);
     const pointGain = (sceneScale / pointWidth) ** 2;
 
-    this.vesper = this.locateStar(cam, star.pos, craftVel);
+    this.vesper = pulsar ? null : this.locateStar(cam, star.pos, craftVel);
     // Which other craft to mark: SLV-2 sees SLV-1 close by, as a glint.
+    this.pulsarAt = null;
+    if (pulsar && this.chase) {
+      const m = cam.mat;
+      const along = (i: number): number => -(m[i] * cam.pos[0] + m[i + 1] * cam.pos[1] + m[i + 2] * cam.pos[2]) / eyeRange;
+      const ahead = along(6);
+      const x = along(0) / (ahead * cam.tanFov * aspect), y = along(3) / (ahead * cam.tanFov);
+      if (ahead > 0 && Math.abs(x) < 1 && Math.abs(y) < 1) this.pulsarAt = { x, y };
+    }
     this.craft = [];
     if (this.companion) this.craft.push({ name: 'SLV-1', ...this.companion });
 
@@ -622,6 +665,33 @@ export class Renderer {
       .f2('uPoint', pointWidth, pointGain)
       .tex('uEnv', 0, gl.TEXTURE_CUBE_MAP, this.baker.texture)
       .tex('uNoise', 1, gl.TEXTURE_3D, this.noise);
+    if (field) {
+      const { axis } = field;
+      const depth = -(cam.mat[6] * cam.pos[0] + cam.mat[7] * cam.pos[1] + cam.mat[8] * cam.pos[2]);
+      const c = Math.cos(field.spin), s = Math.sin(field.spin);
+      // The radio beam leaves along the magnetic axis, a degree and a half wide: the craft is in it only
+      // while a pole points at it, a tenth of a second in each turn.
+      // Columns: two axes across the magnetic axis, then the axis, each turned about y by the spin.
+      const sa = Math.hypot(axis[0], axis[2]), ca = axis[1];
+      this.scene
+        .i1('uTurn', field.turn)
+        .f1('uPhase', field.phase)
+        .f1('uPulseWidth', PULSE_SIGMA / SEEN_PERIOD)
+        .m3('uMag', new Float32Array([ca * c, -sa, -ca * s, s, 0, c, sa * c, ca, -sa * s]))
+        .f1('uFieldGlow', 0.22 * this.cfg.field)
+        .f1('uBeam', 0.012 * this.cfg.beam)
+        // Seen from outside the craft, through an ordinary lens, the star is a point: far too small to show
+        // a disc from where the craft really is, and far brighter than anything the craft is lit to.
+        .f1('uFar', this.chase ? 600 : 0)
+        // The telescope's own picture is taken from so far that its rays are parallel: they are started from a
+        // plane through the eye, scaled so that the star keeps the size the lens gives it.
+        .f1('uDepth', depth)
+        // What its mirror's width smears a point into, as so many of this frame's pixels across the star.
+        .f1('uBlur', this.chase ? 0 : (TELESCOPE.blur * CRAFT_RANGE) / (((2 * cam.tanFov) / rawScene.h) * depth))
+
+        .f1('uStars', 0.5)
+        .f1('uNebula', 0.2);
+    }
     this.draw(rawScene);
 
     // --- temporal accumulation
@@ -634,7 +704,9 @@ export class Renderer {
     // per-frame weight that is right at 60 fps makes the image trail behind by
     // most of a second at 15 fps, and motion then advances in visible lurches.
     const settle = 1 - Math.exp(-Math.min(dtMs, 200) / 190);
-    const blend = still || !this.historyValid ? 1 : Math.min(0.7, settle + motion * 12);
+    // The pulsar's field turns a degree a frame, and history is not turned with it: lean on the new frame there,
+    // or every field line trails a smear behind it.
+    const blend = still || !this.historyValid ? 1 : Math.min(0.7, Math.max(pulsar ? 0.4 : 0, settle + motion * 12));
     const sceneT = this.history[this.frame & 1];
     this.taa
       .use()
@@ -651,8 +723,10 @@ export class Renderer {
     let shown = sceneT;
     // (Development builds only, for now: a release build leaves the craft's model out altogether.)
     if (this.chase && this.staged) {
-      this.craftLayer ??= createCraftLayer(gl, this.formats.scene);
-      this.craftLayer.lay({ turn: craftTurn, eye: craftEye, metres: this.chase.metres, tanFov: cam.tanFov, craft: this.cfg.shot === 'arc' ? 1 : 2, time: (performance.now() / 1000) % 3600 }, sceneT, this.staged, CRAFT_GAIN);
+      this.craftLayer ??= createCraftLayer(gl, this.formats.scene, pulsar ? 'SLV-03' : undefined);
+      // From the craft the star is a point. Its glint in a mirror is as wide as the mirror is uneven.
+      const star = pulsar ? 0.03 : undefined;
+      this.craftLayer.lay({ turn: craftTurn, eye: craftEye, metres: this.chase.metres, tanFov: cam.tanFov, craft: pulsar || this.cfg.shot !== 'arc' ? 2 : 1, time: (performance.now() / 1000) % 3600, star, track: pulsar ? 0.3 : 0.8 }, sceneT, this.staged, CRAFT_GAIN);
       gl.bindVertexArray(this.vao);
       shown = this.staged;
     }
@@ -685,7 +759,7 @@ export class Renderer {
 
     // --- the lens's colour fringes, at scene resolution. The accumulated
     // frame itself stays clean: it is next frame's history.
-    const chroma = mapView ? 0 : this.cfg.chroma;
+    const chroma = plainLens ? 0 : this.cfg.chroma;
     let graded = shown;
     if (chroma > 0 && this.fringed) {
       this.fringe
@@ -705,7 +779,7 @@ export class Renderer {
       .tex('uBloom', 1, gl.TEXTURE_2D, this.bloom[0].tex)
       .tex('uStreak', 2, gl.TEXTURE_2D, this.streakB!.tex)
       .tex('uVeil', 3, gl.TEXTURE_2D, this.bloom[this.bloom.length - 1].tex)
-      .f1('uFlareAmt', mapView ? 0 : this.cfg.flare)
+      .f1('uFlareAmt', plainLens ? 0 : this.cfg.flare)
       .f1('uShadowHold', this.cfg.shadowHold)
       .f1('uDof', this.cfg.dof)
       .f1('uGrain', mapView ? this.cfg.grain * 0.3 : this.cfg.grain)
@@ -716,7 +790,7 @@ export class Renderer {
       .f1('uFade', fade)
       .f1('uHdrPeak', this.hdrOutput ? this.cfg.hdrPeak : 1)
       .f1('uBloomAmt', mapView ? 0 : 0.032 * (6 / this.bloom.length))
-      .f1('uStreakAmt', mapView ? 0 : 0.13)
+      .f1('uStreakAmt', plainLens ? 0 : 0.13)
       .f1('uSharpen', sceneT.w < this.canvas.width ? 0.22 : 0);
     this.draw(null);
     if (this.measureLight) this.sampleLight();

@@ -20,6 +20,7 @@ export class Telemetry {
   private readonly stats = document.createElement('section');
   private readonly cells: Record<string, Cell> = {};
   private readonly trend: Trend;
+  private readonly source = document.createElement('div');
   private fps = 0;
   private clock = 0;
 
@@ -47,15 +48,14 @@ export class Telemetry {
     this.trend = new Trend(this.stats);
     this.audioHost = document.createElement('section');
     // Shown only when the section sits in the observer card: there the sound is the craft's own instrument.
-    const source = document.createElement('div');
-    source.className = 'label source';
-    source.textContent = 'PWS · plasma wave · mast whiskers';
-    this.audioHost.append(source);
+    this.source.className = 'label source';
+    this.audioHost.append(this.source);
     dock.append(this.stats, this.audioHost);
   }
 
-  /** Moves the audio section into `parent`: this panel, or the observer card. */
-  placeAudio(parent: HTMLElement): void {
+  /** Moves the audio section into `parent`: this panel, or the observer card, where it is named as the instrument `source`. */
+  placeAudio(parent: HTMLElement, source: string): void {
+    this.source.textContent = source;
     if (this.audioHost.parentElement !== parent) parent.append(this.audioHost);
   }
 

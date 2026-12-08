@@ -371,7 +371,7 @@ function build(marks: Record<string, Rect>): { tris: Float32Array; decals: Float
  * Every marking the craft carries, drawn once on one sheet: its name and number, the maker's mark, warning bands,
  * and the small stencils that tell a hand where not to stand and what a part is called.
  */
-function markings(): { sheet: HTMLCanvasElement; marks: Record<string, Rect> } {
+function markings(second: string): { sheet: HTMLCanvasElement; marks: Record<string, Rect> } {
   const size = 1024, tall = 1536;
   const sheet = document.createElement('canvas');
   sheet.width = size;
@@ -417,7 +417,7 @@ function markings(): { sheet: HTMLCanvasElement; marks: Record<string, Rect> } {
 
   place('name', 0, 0, 640, 108, () => text('KESTREL', 640, 108, WHITE, 600, 0.36));
   place('slv1', 0, 116, 420, 96, () => text('SLV-01', 420, 96, WHITE, 800, 0.1));
-  place('slv2', 0, 220, 420, 96, () => text('SLV-02', 420, 96, WHITE, 800, 0.1));
+  place('slv2', 0, 220, 420, 96, () => text(second, 420, 96, WHITE, 800, 0.1));
   // The maker's mark: a ringed world, as in the title bar.
   place('mark', 660, 0, 220, 220, () => {
     ctx.strokeStyle = WHITE;
@@ -545,6 +545,7 @@ uniform float uCraft;        // 1 or 2: which craft this is
 uniform float uTime;         // seconds, for the films' slow breathing
 uniform vec3 uEyePos;   // where the eye is, in the craft's axes
 uniform float uLine;    // > 0: a thin part, drawn in this shade
+uniform float uStar;    // > 0: the light is a star, a point on the cameras' line of sight; this is its glint's half-width
 out vec4 o;
 
 const float BALL_R = ${BALL.r.toFixed(3)};
@@ -589,7 +590,16 @@ float reach(vec3 from, vec3 dir, bool open) {
 
 // What the craft sees in a direction: the disk's floor below, hotter and brighter ahead; the hole's arc over the
 // horizon in front; black above. 'blur' widens everything, as a rough surface would.
+// The star's light, blue-white: what a surface squarely under it gathers, in the picture's units once the
+// picture is exposed for the craft and not for the star.
+const vec3 STARLIGHT = vec3(0.62, 0.76, 1.0) * 3.0;
 vec3 sky(vec3 dCraft, float blur) {
+  if (uStar > 0.0) {
+    // One point and nothing else. A surface spreads it by its own roughness, and what it spreads is as much dimmer.
+    float wide = uStar + 0.9 * blur;
+    float disc = smoothstep(cos(wide * 1.15), cos(wide * 0.85), dot(dCraft, AHEAD));
+    return STARLIGHT * 0.043 * disc / (wide * wide);
+  }
   vec3 d = worldDir(dCraft);
   float floorLight = smoothstep(0.06 + 0.5 * blur, -0.10 - 0.5 * blur, d.z);
   float ahead = smoothstep(-0.7, 0.95, d.x);
@@ -624,6 +634,7 @@ void main() {
   if (uLine > 0.0) {
     // Wires and rails: too thin to shade. They catch the light where the sheet does not stand in its way.
     float lit = 0.25 + 0.75 * reach(vPos, craftDir(FROM[0]), true);
+    if (uStar > 0.0) { o = vec4(STARLIGHT * 0.3 * uLine * reach(vPos, AHEAD, false), 1.0); return; }
     o = vec4(WARM * vec3(0.55, 0.52, 0.5) * uLine * lit * 0.5, 1.0);
     return;
   }
@@ -831,6 +842,13 @@ void main() {
     open += SHARE[i] * see;
   }
   lit *= 0.42;
+  // Under a star there is one direction to gather from, and no second light to soften what it leaves dark.
+  vec3 sunWay = AHEAD;
+  if (uStar > 0.0) {
+    float see = inWell ? 0.0 : reach(from, sunWay, false);
+    lit = STARLIGHT * max(dot(n, sunWay), 0.0) * see;
+    open = 9.5;
+  }
 
   // What is mirrored: the disk, where the mirror's line of sight is clear. A rough surface mirrors a blur of it.
   vec3 r = reflect(-eye, n);
@@ -851,9 +869,9 @@ void main() {
     shine += sky(r2, 0.03) * mix(vec3(0.006, 0.022, 0.012), vec3(0.03, 0.012, 0.035), smoothstep(0.2, 0.9, length(p.yz))) * reach(from, r2, inWell);
   }
   // And the glint of the hottest gas: small, hard, and far brighter than anything else on the craft.
-  vec3 hotWay = craftDir(HOT);
-  float hot = reach(from, hotWay, inWell) * max(dot(n, hotWay), 0.0);
-  shine += vec3(1.0, 0.84, 0.62) * fres * hot * highlight(n, normalize(hotWay + eye), rough) * 0.5;
+  vec3 hotWay = uStar > 0.0 ? sunWay : craftDir(HOT);
+  float hot = (uStar > 0.0 && inWell ? 0.0 : reach(from, hotWay, inWell)) * max(dot(n, hotWay), 0.0);
+  shine += (uStar > 0.0 ? STARLIGHT : vec3(1.0, 0.84, 0.62)) * fres * hot * highlight(n, normalize(hotWay + eye), rough) * 0.5;
 
   vec3 col = (paint * lit + shine) * shade + glow;
   // Corners gather less: a touch darker wherever most of the disk is hidden.
@@ -875,10 +893,39 @@ in vec2 vUv;
 uniform sampler2D uScene;
 uniform sampler2D uCraft;
 uniform float uGain;
+uniform mat3 uTurn;     // craft axes to the eye's: right, up, towards the eye
+uniform vec3 uLens;     // distance of the eye, 1 / (tan * aspect), 1 / tan
+uniform vec2 uTrack;    // the line of the craft's orbit: how bright to draw it (0 leaves it out), and radians per pixel
 out vec4 o;
+
+// The craft's orbit, drawn in: not a thing that is there, but the line the craft is following. An orbit is so
+// much wider than anything in this view that, as far as it can be followed, it is a straight line through the
+// craft along the axis its engines lie on. It fades out with distance, and it is hidden only where the ball
+// really stands in front of it: it goes in at one side and comes out at the other.
+// (The rest of the circle is not drawn. From a seat on the circle it lies edge-on across the sky, and the
+// straight part runs into it at a corner, which reads as a mistake.)
+float orbitLine() {
+  vec2 at = vUv * 2.0 - 1.0;
+  vec3 rd = normalize(vec3(at.x / uLens.y, at.y / uLens.z, -1.0));
+  vec3 craft = vec3(0.0, 0.0, -uLens.x);
+  vec3 track = uTurn * vec3(0.0, 0.0, 1.0);
+  float b = dot(rd, track);
+  float along = (dot(craft, rd) * b - dot(craft, track)) / max(1.0 - b * b, 1e-5);
+  float ahead = dot(craft + along * track, rd);
+  if (ahead <= 0.0) return 0.0;
+  // Where this pixel's ray meets the ball, if it does: the line shows only if it is nearer than that.
+  float mid = dot(craft, rd);
+  float inside = mid * mid - dot(craft, craft) + ${(BALL.belt.r + 0.02).toFixed(2)} * ${(BALL.belt.r + 0.02).toFixed(2)};
+  if (inside > 0.0 && mid - sqrt(inside) < ahead) return 0.0;
+  float miss = length(craft + along * track - ahead * rd) / ahead / uTrack.y;
+  return smoothstep(1.3, 0.3, miss) * exp(-abs(along) / 220.0);
+}
+
 void main() {
   vec4 c = texture(uCraft, vUv);
-  o = vec4(texture(uScene, vUv).rgb * (1.0 - c.a) + c.rgb * uGain, 1.0);
+  vec3 col = texture(uScene, vUv).rgb * (1.0 - c.a) + c.rgb * uGain;
+  if (uTrack.x > 0.0) col += vec3(0.93, 0.66, 0.42) * uTrack.x * orbitLine();
+  o = vec4(col, 1.0);
 }`;
 
 export interface CraftPose {
@@ -893,6 +940,13 @@ export interface CraftPose {
   craft: number;
   /** Seconds on the wall clock: the films move a little. */
   time: number;
+  /**
+   * Set where the only light is a star: a point on the cameras' line of sight, and a black
+   * sky all round. The half-width of its glint in the craft's smoothest mirror, in radians. Left out, the light is the disk's.
+   */
+  star?: number;
+  /** How bright to draw the line of the craft's orbit through it. Left out, no line is drawn. */
+  track?: number;
 }
 
 export interface CraftLayer {
@@ -906,8 +960,11 @@ export interface CraftLayer {
   dispose(): void;
 }
 
-/** The solid craft, drawn inside the picture's own WebGL context. `format` is the picture's HDR format. */
-export function createCraftLayer(gl: WebGL2RenderingContext, format: number): CraftLayer {
+/**
+ * The solid craft, drawn inside the picture's own WebGL context. `format` is the picture's HDR format; `second`
+ * is the number the second craft wears, for a system whose craft is not SLV-2.
+ */
+export function createCraftLayer(gl: WebGL2RenderingContext, format: number, second = 'SLV-02'): CraftLayer {
   const made: { programs: WebGLProgram[]; buffers: WebGLBuffer[]; textures: WebGLTexture[]; arrays: WebGLVertexArrayObject[] } = { programs: [], buffers: [], textures: [], arrays: [] };
   const compile = (type: number, src: string): WebGLShader => {
     const sh = gl.createShader(type)!;
@@ -955,7 +1012,7 @@ export function createCraftLayer(gl: WebGL2RenderingContext, format: number): Cr
     return t;
   };
 
-  const { sheet, marks } = markings();
+  const { sheet, marks } = markings(second);
   const mesh = build(marks);
   const layout = (): void => {
     gl.enableVertexAttribArray(0);
@@ -1040,6 +1097,7 @@ export function createCraftLayer(gl: WebGL2RenderingContext, format: number): Cr
       gl.uniform3f(uEyePos, pose.eye[0], pose.eye[1], pose.eye[2]);
       gl.uniform1f(uCraft, pose.craft);
       gl.uniform1f(loc(prog, 'uTime'), pose.time);
+      gl.uniform1f(loc(prog, 'uStar'), pose.star ?? 0);
       gl.uniform1f(uLine, 0);
       gl.bindVertexArray(solid);
       gl.drawArrays(gl.TRIANGLES, 0, mesh.tris.length / 9);
@@ -1070,6 +1128,9 @@ export function createCraftLayer(gl: WebGL2RenderingContext, format: number): Cr
       gl.bindTexture(gl.TEXTURE_2D, st.tex);
       gl.uniform1i(loc(layProg, 'uCraft'), 1);
       gl.uniform1f(loc(layProg, 'uGain'), gain);
+      gl.uniformMatrix3fv(loc(layProg, 'uTurn'), false, pose.turn);
+      gl.uniform3f(loc(layProg, 'uLens'), pose.metres, 1 / (pose.tanFov * (w / h)), 1 / pose.tanFov);
+      gl.uniform2f(loc(layProg, 'uTrack'), pose.track ?? 0, (2 * pose.tanFov) / h);
       gl.bindVertexArray(empty);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.bindVertexArray(null);

@@ -1,19 +1,12 @@
-import { stationRange, type CameraState, type ShotMode } from './scene/camera';
 import { notes } from './notes';
 import { createCraftView } from './craft3d';
-import { clockRate, CRAFT_RADIUS, missionSeconds, orbitPeriod, orbitSpeed, RS_SECONDS } from './scene/orbit';
+import type { Config, ViewName } from './config';
+import { clock, PLAN, systemAt, type Card, type Reading } from './systems';
 
 const NS = 'http://www.w3.org/2000/svg';
 
-// Plan view, upright: the hole at the top, +z (toward the craft) running down, +x to the right.
-const MAP_W = 82;
-const MAP_H = 140;
-/** Pixels per Schwarzschild radius: the two orbits fill the plan. */
-const PLAN_SCALE = MAP_H / 19;
-const RINGS = [2.8, 6, 10, 15];
-
 /**
- * Attitude dial: the disk's plane as the craft's imager sees it. The line
+ * Attitude dial: the level plane as the craft's imager sees it. The line
  * tilts with the craft's roll and rides up or down with its pitch; the fixed
  * mark in the middle is the line of sight.
  */
@@ -32,32 +25,12 @@ const PITCH_SCALE = 2.5; // dial pixels per degree
 const TRACE_H = 26;
 const TRACE_SAMPLES = 244;
 
-/** Elapsed time as hh:mm:ss, with a day count in front once it passes a day. */
-const clock = (seconds: number): string => {
-  const s = Math.floor(seconds);
-  const two = (n: number): string => String(n).padStart(2, '0');
-  const days = Math.floor(s / 86400);
-  return `${days > 0 ? `${days}d ` : ''}${two(Math.floor(s / 3600) % 24)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
-};
-
-/**
- * Two craft share the design, both on circular orbits: a close one (arc) and
- * a wider, more inclined one (limb). The tabs choose whose picture is on screen. Each keeps its
- * own clock and its own light record, and only records while it is the one
- * being watched.
- */
-const CRAFT: Record<ShotMode, string> = { arc: 'SLV-1 · Arc orbit', limb: 'SLV-2 · Limb orbit' };
-
+/** One craft's light record. Each craft keeps its own, and only records while it is the one being watched. */
 interface Feed {
   samples: Float32Array;
   head: number;
   peak: number;
-  /** How fast this craft's clock has run since deployment, against one far away. */
-  rate: number;
 }
-const newFeed = (rate: number): Feed => ({ samples: new Float32Array(TRACE_SAMPLES).fill(NaN), head: 0, peak: 0, rate });
-const ARC_RATE = clockRate(stationRange('arc'));
-const LIMB_RATE = clockRate(stationRange('limb'));
 
 interface Cell {
   name: HTMLElement;
@@ -66,22 +39,27 @@ interface Cell {
 }
 
 /**
- * The observer's card, along the bottom left. The picture is what this craft
- * sees, so every figure here is read off the camera: which orbit it is on,
- * how far out, how high over the disk, and what lens it has on.
+ * The observer's card, along the bottom left: the craft, its cameras, and what it reads where it is. The picture
+ * is what this craft sees, so every figure here is read off the camera.
+ *
+ * The card's frame is the same at every system: a head that names the craft, the row of its cameras, the craft
+ * and a small plan, nine readouts, the attitude dial, two clocks and the photometer's curve. What fills the
+ * plan and the readouts is the system's own (see systems/): the card only lays it out.
  */
 export class Probe {
-  private readonly cells: Record<string, Cell> = {};
-  private readonly dot: SVGCircleElement;
-  private readonly cone: SVGPathElement;
-  private readonly orbit: SVGCircleElement;
+  private card!: Card;
+  private scene: Config['scene'] = 'hole';
+  private readonly cells: Cell[] = [];
+  private readonly planFigure = document.createElement('figure');
+  private movePlan: (r: Reading) => void = () => undefined;
   private readonly horizon: SVGGElement;
   private readonly pointer: SVGPathElement;
-  private readonly readouts: Record<string, HTMLSpanElement> = {};
+  private readonly readouts: Record<string, HTMLElement> = {};
   private readonly trace = document.createElement('canvas');
   private readonly traceCtx = this.trace.getContext('2d')!;
-  private readonly feeds: Record<ShotMode, Feed> = { arc: newFeed(ARC_RATE), limb: newFeed(LIMB_RATE) };
-  private shown: ShotMode | null = null;
+  private readonly feeds = new Map<string, Feed>();
+  /** The craft whose figures are on the card, by its record's key. */
+  private shown: string | null = null;
   private settleUntil = 0;
   private readonly unit: HTMLElement;
   private readonly accent = getComputedStyle(document.documentElement).getPropertyValue('--hud-accent').trim() || '#edb07a';
@@ -90,20 +68,25 @@ export class Probe {
   /** The right-hand column; the audio scopes are placed at its foot. */
   readonly audioSlot = document.createElement('div');
   private readonly marks = new Map<string, { el: HTMLElement; range: HTMLElement; text: string }>();
-  private plan!: HTMLElement;
-  private readonly k = PLAN_SCALE;
   private clock = 1e9;
+  /** The row of cameras: the craft's instruments, and last the view of the craft from outside. */
+  private readonly cams = document.createElement('nav');
+  private readonly camTabs = new Map<ViewName, HTMLButtonElement>();
+  private view: ViewName | null = null;
 
-  constructor(readonly host: HTMLElement) {
+  constructor(
+    readonly host: HTMLElement,
+    private readonly pickView: (view: ViewName) => void,
+    scene: Config['scene'],
+  ) {
     const head = document.createElement('div');
     head.className = 'head';
     head.innerHTML =
       '<span class="name">Kestrel</span><button type="button" class="notes label">Design notes</button><span class="label unit"></span>' +
       `<button type="button" class="fold label"><svg xmlns="${NS}" viewBox="-5 -3 10 6" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M-3.5 1.5 0 -1.5 3.5 1.5"/></svg></button>`;
     this.unit = head.querySelector('.unit') as HTMLElement;
-    const dossier = notes().craft;
-    head.querySelector('.notes')!.addEventListener('click', () => dossier.open());
-    // The card folds down to its head. On a small screen it would cover the
+    head.querySelector('.notes')!.addEventListener('click', () => notes.craft(this.scene).open());
+    // The card folds down to its head and its cameras. On a small screen it would cover the
     // picture, so it starts folded there; the choice, once made, is kept.
     const fold = head.querySelector('.fold') as HTMLButtonElement;
     const setFolded = (folded: boolean): void => {
@@ -128,36 +111,25 @@ export class Probe {
       }
     });
 
+    this.cams.className = 'cams';
+    this.cams.setAttribute('aria-label', 'Camera');
+
     const figures = document.createElement('div');
     figures.className = 'figures';
     const craft = document.createElement('figure');
     // The same model the design notes turn, held still.
     craft.innerHTML = '<figcaption class="label">Craft</figcaption>';
     craft.prepend(createCraftView(true).canvas);
-    const plan = document.createElement('figure');
-    // Radii and positions are set when a craft is first shown: see scalePlan().
-    plan.innerHTML =
-      `<svg xmlns="${NS}" viewBox="0 0 ${MAP_W} ${MAP_H}" fill="none" stroke="currentColor" stroke-width="0.8">` +
-      RINGS.map((_, i) => `<circle class="ring" opacity="${i % 3 === 0 ? 0.5 : 0.22}"/>`).join('') +
-      '<circle class="orbit accent" r="0" stroke-dasharray="5 4" opacity=".7"/><path class="cone"/><circle class="hole accent" fill="#050506" stroke-width="1.2"/>' +
-      '<circle class="dot" r="1.9"/></svg><figcaption class="label">Orbit plan</figcaption>';
-    this.plan = plan;
-    this.cone = plan.querySelector('.cone') as SVGPathElement;
-    this.orbit = plan.querySelector('.orbit') as SVGCircleElement;
-    this.dot = plan.querySelector('.dot') as SVGCircleElement;
-    figures.append(craft, plan);
+    this.planFigure.innerHTML = `<svg xmlns="${NS}" viewBox="0 0 ${PLAN.w} ${PLAN.h}" fill="none" stroke="currentColor" stroke-width="0.8"></svg><figcaption class="label"></figcaption>`;
+    figures.append(craft, this.planFigure);
 
+    // Nine readouts, three to a row. Their names and figures are the system's.
     const grid = document.createElement('div');
     grid.className = 'grid';
-    for (const [key, label] of [
-      ['station', 'Orbit'], ['range', 'Range'], ['elev', 'Elevation'],
-      ['speed', 'Speed'], ['period', 'Period'], ['phase', 'Phase'],
-      ['lens', 'Lens'], ['rate', 'Clock rate'], ['lag', 'Behind'],
-    ] as const) {
+    for (let i = 0; i < 9; i++) {
       const cell = document.createElement('div');
       const name = document.createElement('div');
       name.className = 'label';
-      name.textContent = label;
       const line = document.createElement('div');
       line.className = 'value';
       const value = document.createElement('span');
@@ -165,7 +137,7 @@ export class Probe {
       line.append(value, unit);
       cell.append(name, line);
       grid.append(cell);
-      this.cells[key] = { name, value, unit };
+      this.cells.push({ name, value, unit });
     }
     // Attitude dial with its two angles, and the pair of clocks.
     const instruments = document.createElement('div');
@@ -175,15 +147,13 @@ export class Probe {
       `<figure>${ATTITUDE_SVG}</figure>` +
       `<div>${row('roll', 'Roll')}${row('pitch', 'Pitch')}</div>` +
       `<div>${row('far', 'Since deploy')}${row('craft', 'Craft clock')}</div>`;
-    for (const el of instruments.querySelectorAll<HTMLSpanElement>('[data-k]')) this.readouts[el.dataset.k!] = el;
     this.horizon = instruments.querySelector('.horizon') as SVGGElement;
     this.pointer = instruments.querySelector('.pointer') as SVGPathElement;
 
-    // Light curve: how bright the picture is, which is also what falls on the mirror the craft's cells are lit by.
+    // Light curve: how bright the picture is.
     const light = document.createElement('div');
     light.className = 'light';
-    light.innerHTML = '<div class="label legend"><span>PHOT · disk light · 30 s</span><span class="right">power <b data-k="power"></b></span></div>';
-    this.readouts.power = light.querySelector('[data-k]') as HTMLSpanElement;
+    light.innerHTML = '<div class="label legend"><span data-k="light"></span><span class="right">power <b data-k="power"></b></span></div>';
     Object.assign(this.trace.style, { width: '100%', height: `${TRACE_H}px` });
     light.append(this.trace);
 
@@ -193,67 +163,93 @@ export class Probe {
     const columns = document.createElement('div');
     columns.className = 'columns';
     columns.append(left, this.audioSlot);
-    host.append(head, columns);
+    host.append(head, this.cams, columns);
+    for (const el of host.querySelectorAll<HTMLElement>('[data-k]')) this.readouts[el.dataset.k!] = el;
 
-    // Markers that follow the other craft when they are in the picture, and one that names the star when it is up.
-    for (const name of ['SLV-1', 'SLV-2', 'Vesper']) {
-      const mark = document.createElement('div');
-      mark.className = 'mark';
-      mark.hidden = true;
-      mark.innerHTML =
-        `<svg xmlns="${NS}" viewBox="-14 -14 28 28" fill="none" stroke="currentColor" stroke-width="1"><path d="M-12 -6V-12H-6M6 -12H12V-6M12 6V12H6M-6 12H-12V6"/></svg>` +
-        `<span class="label">${name} <b></b></span>`;
-      document.body.append(mark);
-      this.marks.set(name, { el: mark, range: mark.querySelector('b') as HTMLElement, text: '' });
-    }
+    this.setScene(scene);
   }
 
   setVisible(visible: boolean): void {
     this.host.hidden = !visible;
   }
 
-  /** Moves each marker onto its craft or the star, or hides it when that is out of the picture. */
-  track(craft: { name: string; x: number; y: number; range: number }[], star: { x: number; y: number } | null): void {
-    for (const [name, mark] of this.marks) {
-      const at = name === 'Vesper' ? star : (craft.find((c) => c.name === name) ?? null);
-      mark.el.hidden = at === null;
-      if (!at) continue;
+  /** Moves the card to the craft at another system: its cameras, its plan and its readouts replace the last one's. */
+  setScene(scene: Config['scene']): void {
+    const system = systemAt(scene);
+    this.scene = scene;
+    this.card = system.card;
+    this.shown = null;
+    this.view = null;
+    this.camTabs.clear();
+    const label = document.createElement('span');
+    label.className = 'label';
+    label.textContent = 'Camera';
+    this.cams.replaceChildren(
+      label,
+      ...system.cameras.map(({ view, label: text }) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = text;
+        b.addEventListener('click', () => {
+          this.pickView(view);
+          b.blur(); // keep the keys working after a click
+        });
+        this.camTabs.set(view, b);
+        return b;
+      }),
+    );
+    this.card.cells.forEach(([, name], i) => {
+      this.cells[i].name.textContent = name;
+      this.cells[i].value.textContent = this.cells[i].unit.textContent = '';
+    });
+    this.movePlan = this.card.plan.mount(this.planFigure.querySelector('svg')!);
+    this.planFigure.querySelector('figcaption')!.textContent = this.card.plan.caption;
+    this.readouts.light.textContent = this.card.light;
+  }
+
+  /** Marks the camera in use; cheap enough to call every frame. */
+  syncView(view: ViewName): void {
+    if (view === this.view) return;
+    this.view = view;
+    for (const [name, tab] of this.camTabs) tab.setAttribute('aria-pressed', String(name === view));
+  }
+
+  /**
+   * Brackets round the things in the picture that are too small to find unaided: another craft, a star, the
+   * pulsar seen through an ordinary lens. Each is given by name, where it shows (-1..1 each way) and a note to
+   * put after its name, such as how far off it is. A marker is made the first time its name comes up, and
+   * hidden whenever the name is left out.
+   */
+  track(targets: { name: string; x: number; y: number; note?: string }[]): void {
+    for (const at of targets) {
+      let mark = this.marks.get(at.name);
+      if (!mark) {
+        const el = document.createElement('div');
+        el.className = 'mark';
+        el.innerHTML =
+          `<svg xmlns="${NS}" viewBox="-14 -14 28 28" fill="none" stroke="currentColor" stroke-width="1"><path d="M-12 -6V-12H-6M6 -12H12V-6M12 6V12H6M-6 12H-12V6"/></svg>` +
+          `<span class="label">${at.name} <b></b></span>`;
+        document.body.append(el);
+        this.marks.set(at.name, (mark = { el, range: el.querySelector('b') as HTMLElement, text: '' }));
+      }
       const px = (at.x * 0.5 + 0.5) * window.innerWidth;
       const py = (0.5 - at.y * 0.5) * window.innerHeight;
       mark.el.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px)`;
-      const text = 'range' in at ? `${(at.range as number).toFixed(1)} rs` : '';
+      const text = at.note ?? '';
       if (text !== mark.text) mark.range.textContent = mark.text = text;
     }
+    for (const [name, mark] of this.marks) mark.el.hidden = !targets.some((t) => t.name === name);
   }
 
-  /** Lays out the plan's fixed parts. */
-  private scalePlan(): void {
-    const k = this.k;
-    const place = (el: Element, r: number): void => {
-      el.setAttribute('cx', (2.3 * k).toFixed(1));
-      el.setAttribute('cy', (5 * k).toFixed(1));
-      el.setAttribute('r', (r * k).toFixed(1));
-    };
-    this.plan.querySelectorAll('.ring').forEach((ring, i) => place(ring, RINGS[i]));
-    place(this.plan.querySelector('.hole')!, 1);
-    place(this.orbit, 0);
-  }
-
-  /** Call once per rendered frame while the card is shown. */
-  update(elapsedMs: number, cam: CameraState, aspect: number, mode: ShotMode, light: number | null, orbitPhase: number): void {
-    const [x, y, z] = cam.pos;
-    const range = Math.hypot(x, y, z);
+  /** Call once per rendered frame while the card is shown. `light`: the picture's brightness, when it is being read. */
+  update(elapsedMs: number, r: Reading, light: number | null): void {
     this.farTime += elapsedMs / 1000;
-    const feed = this.feeds[mode];
-    // A clock in orbit runs slow against one far away, more so the closer in it
-    // is. Both clocks count from deployment, so the gap is the same for everyone
-    // who opens the page and keeps growing between visits.
-    const mission = missionSeconds();
-    const craft = mission * feed.rate;
-    if (mode !== this.shown) {
-      this.shown = mode;
-      this.unit.textContent = CRAFT[mode];
-      this.scalePlan();
+    const craft = this.card.craft(r.shot);
+    let feed = this.feeds.get(craft.key);
+    if (!feed) this.feeds.set(craft.key, (feed = { samples: new Float32Array(TRACE_SAMPLES).fill(NaN), head: 0, peak: 0 }));
+    if (craft.key !== this.shown) {
+      this.shown = craft.key;
+      this.unit.textContent = craft.label;
       // This craft was not watched for a while: leave a break in its record.
       if (!Number.isNaN(feed.samples[(feed.head + TRACE_SAMPLES - 1) % TRACE_SAMPLES])) {
         feed.samples[feed.head] = NaN;
@@ -269,33 +265,25 @@ export class Probe {
     if (this.clock < 120) return;
     this.clock = 0;
 
-    const deg = 180 / Math.PI;
-    const set = (key: string, value: string, unit = ''): void => {
-      this.cells[key].value.textContent = value;
-      this.cells[key].unit.textContent = unit;
-    };
-    set('station', mode, 'circular');
-    set('range', range.toFixed(2), 'rs');
-    set('elev', (Math.asin(y / range) * deg).toFixed(1), '°');
-    // 35 mm equivalent: a 24 mm tall frame behind the same vertical field.
-    const halfField = Math.atan(cam.tanFov * aspect);
-    set('lens', (12 / cam.tanFov).toFixed(0), `mm · ${(halfField * 2 * deg).toFixed(0)}°`);
-    set('rate', `×${feed.rate.toFixed(3)}`);
-    set('lag', clock(mission - craft));
-    // Speed and period belong to the orbit; only the range follows the camera's drift.
-    set('speed', orbitSpeed(CRAFT_RADIUS[mode]).toFixed(3), 'c');
-    set('period', ((orbitPeriod(CRAFT_RADIUS[mode]) * RS_SECONDS) / 3600).toFixed(1), 'h');
-    set('phase', ((((orbitPhase * deg) % 360) + 360) % 360).toFixed(3), '°');
+    const figures = this.card.read(r, craft.rate);
+    this.card.cells.forEach(([key], i) => {
+      const [value, unit = ''] = figures[key] ?? ['—'];
+      this.cells[i].value.textContent = value;
+      this.cells[i].unit.textContent = unit;
+    });
+    this.movePlan(r);
 
     // Attitude: world up lands at (mat[1], mat[4]) in the frame, and the view's pitch is its forward y.
-    const roll = Math.atan2(cam.mat[1], cam.mat[4]) * deg;
-    const pitch = Math.asin(Math.max(-1, Math.min(1, cam.mat[7]))) * deg;
+    const deg = 180 / Math.PI;
+    const roll = Math.atan2(r.cam.mat[1], r.cam.mat[4]) * deg;
+    const pitch = Math.asin(Math.max(-1, Math.min(1, r.cam.mat[7]))) * deg;
     this.horizon.setAttribute('transform', `rotate(${roll.toFixed(2)}) translate(0 ${(pitch * PITCH_SCALE).toFixed(2)})`);
     this.pointer.setAttribute('transform', `rotate(${roll.toFixed(2)})`);
     this.readouts.roll.textContent = `${roll.toFixed(1)}°`;
     this.readouts.pitch.textContent = `${pitch.toFixed(1)}°`;
-    this.readouts.craft.textContent = clock(craft);
-    this.readouts.far.textContent = clock(mission);
+    // Both clocks count from deployment; the craft's runs slow against the far one.
+    this.readouts.craft.textContent = clock(r.mission * craft.rate);
+    this.readouts.far.textContent = clock(r.mission);
 
     if (light !== null && this.farTime >= this.settleUntil) {
       // Power is the light now against the brightest the craft has seen lately.
@@ -305,20 +293,6 @@ export class Probe {
       feed.head = (feed.head + 1) % TRACE_SAMPLES;
       this.drawTrace(feed);
     }
-
-    // Plan view: the craft and the wedge of sky inside the frame.
-    const k = this.k;
-    const px = (x + 2.3) * k;
-    const py = (z + 5) * k;
-    this.dot.setAttribute('cx', px.toFixed(1));
-    this.dot.setAttribute('cy', py.toFixed(1));
-    const heading = Math.atan2(cam.mat[8], cam.mat[6]); // forward, in map axes
-    // The orbit, seen from above: its dashes run the way the craft is going.
-    const orbitR = Math.hypot(x, z) * k;
-    this.orbit.setAttribute('r', orbitR.toFixed(1));
-    this.orbit.setAttribute('stroke-dashoffset', (-orbitPhase * orbitR).toFixed(1));
-    const edge = (a: number): string => `${(px + Math.cos(heading + a) * 150).toFixed(1)} ${(py + Math.sin(heading + a) * 150).toFixed(1)}`;
-    this.cone.setAttribute('d', `M${edge(-halfField)}L${px.toFixed(1)} ${py.toFixed(1)}L${edge(halfField)}`);
   }
 
   /** One craft's light curve, oldest sample on the left, scaled to the range it currently spans. */

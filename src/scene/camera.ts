@@ -1,3 +1,4 @@
+import { STAR } from './pulsar';
 import { add, FOV_Y, lookAt, SHOTS, type Shot, type ShotName, type Vec3 } from './layout';
 
 export interface CameraState {
@@ -60,4 +61,19 @@ export function computeCamera(
   let tanFov = Math.tan(FOV_Y / 2);
   if (aspect < 1.5) tanFov *= Math.min(2.2, 1.5 / aspect);
   return { pos, mat, tanFov: tanFov / (zoom * shot.zoom), skyGain: shot.sky };
+}
+
+/**
+ * The pulsar's picture is taken through a long lens from an orbit far out over the star's equator (see STAR in
+ * pulsar.ts). It is worked from an eye 46 radii out, which at that lens is as good as infinitely far. The eye
+ * keeps to the equator's plane, half a degree off which the beam would miss, and does not drift: the craft's
+ * going round is already in the rate the star is seen to turn at.
+ */
+export function pulsarCamera(aspect: number, zoom = 1): CameraState {
+  const pos: Vec3 = [...STAR.eye];
+  const b = lookAt(pos, [aspect < 1 ? 0 : -5.5, 0.6, 0], 0.3);
+  mat.set([...b.right, ...b.up, ...b.forward]);
+  let tanFov = Math.tan(FOV_Y / 2);
+  if (aspect < 1.5) tanFov *= Math.min(2.2, 1.5 / aspect);
+  return { pos, mat, tanFov: tanFov / (zoom * 1.25), skyGain: 1 };
 }

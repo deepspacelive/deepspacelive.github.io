@@ -1,6 +1,6 @@
 import { SHOTS } from './scene/layout';
 import { CRAFT_RADIUS, clockRate, craftPhase, HOLE_MASS_SUNS, missionSeconds, orbitPeriod, orbitSpeed, RS_SECONDS, STAR_NODE, STAR_RADIUS, STAR_TILT, starState } from './scene/orbit';
-import { createSheet, entries, type Sheet } from './sheet';
+import { cite, createSheet, entries, references, watchCites, type Sheet } from './sheet';
 
 // The disk, as scene.frag.glsl draws it: its two edges in rs, and the gas temperature at the inner one.
 const DISK = { in: 3, out: 15, kelvin: 6000 };
@@ -29,14 +29,6 @@ const REFS: [string, string, string, string][] = [
   ['Tanaka, Y. et al. (1995)', 'Gravitationally redshifted emission implying an accretion disk and massive black hole in the active galaxy MCG–6–30–15', 'Nature 375, 659', 'https://doi.org/10.1038/375659a0'],
   ['Vessot, R. F. C. et al. (1980)', 'Test of relativistic gravitation with a space-borne hydrogen maser', 'Physical Review Letters 45, 2081', 'https://doi.org/10.1103/PhysRevLett.45.2081'],
 ];
-
-/** A raised number in the text that leads to its entry in the references. */
-const cite = (...ns: number[]): string => `<sup class="cite">${ns.map((n) => `<button type="button" data-ref="${n}" aria-label="Reference ${n}">${n}</button>`).join(' ')}</sup>`;
-
-const references = (): string =>
-  '<ol class="refs">' +
-  REFS.map(([who, title, where, url], i) => `<li id="ref-${i + 1}">${who}. <a href="${url}" target="_blank" rel="noopener">${title}</a>${title.endsWith('?') ? '' : '.'} <i>${where}</i>.</li>`).join('') +
-  '</ol>';
 
 const HOLE: [string, string][] = [
   ['Mass', 'A hundred million suns. That is an ordinary weight for the hole at the middle of a large galaxy: over twenty times the one in our own, and a sixtieth of the one in M87.'],
@@ -161,13 +153,12 @@ function plan(): string {
 
 /**
  * The notes on the system itself: the hole, its disk, the star, and how the page keeps time.
- * They open from the mark in the title bar, which stands for whatever the page is observing.
+ * They open from the title bar: from its own entry there, and from the mark, which stands for whatever the page is observing.
  */
-export function createSystemNotes(craft: () => void): Sheet {
+export function createSystemNotes(): Sheet {
   const sheet = createSheet({
     title: 'The system',
     sub: 'Black hole · field notes',
-    other: { label: 'The craft', open: craft },
     body:
       '<div class="lead"><figure><div class="now"></div><figcaption class="label">From above · to scale · as it is now</figcaption></figure>' +
       '<div><p>A black hole of a hundred million suns, a disk of gas round it, one star, and two craft. That is everything here.</p>' +
@@ -184,20 +175,11 @@ export function createSystemNotes(craft: () => void): Sheet {
       '<section><h3 class="label">Lineage</h3><p>No one has been near a black hole. What is drawn here rests on what has been seen from far off, and on what was worked out before it could be seen.</p>' +
       `<dl class="parts">${entries(LINEAGE)}</dl></section>` +
       `<section><h3 class="label">Specification</h3><dl class="spec">${entries(SPEC)}</dl></section>` +
-      `<section><h3 class="label">References</h3><p>The published work behind each part. The raised numbers in the text lead here.</p>${references()}</section>`,
+      `<section><h3 class="label">References</h3><p>The published work behind each part. The raised numbers in the text lead here.</p>${references(REFS)}</section>`,
     onOpen: () => {
       sheet.dialog.querySelector('.now')!.innerHTML = plan();
     },
   });
-  // A raised number brings its reference into view and marks it for a moment.
-  sheet.dialog.addEventListener('click', (e) => {
-    const n = (e.target as HTMLElement).closest<HTMLElement>('.cite button')?.dataset.ref;
-    const entry = n ? sheet.dialog.querySelector<HTMLElement>(`#ref-${n}`) : null;
-    if (!entry) return;
-    entry.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    entry.classList.remove('found');
-    void entry.offsetWidth; // restart the mark's fade
-    entry.classList.add('found');
-  });
+  watchCites(sheet);
   return sheet;
 }

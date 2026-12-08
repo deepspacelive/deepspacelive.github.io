@@ -11,7 +11,7 @@
  * unfolds: it flies exactly as it was carried.
  *
  * Coordinates are the craft's own, in metres: f towards the heat, l towards the hole, u to the craft's right,
- * the way it travels. The craft's axis leans fifteen degrees towards the hole, so that its belt rises fifteen
+ * along the line it travels. The craft's axis leans fifteen degrees towards the hole, so that its belt rises fifteen
  * degrees ahead and falls fifteen astern, and the cap in its top is turned a little further from the arc.
  */
 

@@ -163,6 +163,11 @@ export interface Config {
   still: boolean;
   /** Bake the whole nebula in the first frame instead of time-slicing it. */
   syncBake: boolean;
+  /** What is being observed: the black hole and its disk, or the pulsar (a work in progress, reached by `scene=pulsar`). */
+  scene: 'hole' | 'pulsar';
+  /** Pulsar: the magnetosphere and the beams drawn over the picture. Neither shows in visible light, so both are off unless asked for. */
+  field: number;
+  beam: number;
   /** Whose picture is shown: the craft low over the disk on the close orbit, or the one on the next orbit out. */
   shot: 'arc' | 'limb';
   /** Which instrument's picture is shown: the imager, the line-shift map, the thermal map or the X-ray map. */
@@ -220,6 +225,9 @@ export const DEFAULTS: Config = {
   time: 0,
   still: false,
   syncBake: false,
+  scene: 'hole',
+  field: 0,
+  beam: 0,
   shot: 'limb',
   view: 'wfi',
   probe: true,
@@ -286,6 +294,9 @@ export function loadConfig(search = location.search): Config {
     time: num(q.get('t'), DEFAULTS.time, 0, 1e7),
     still: flag('still', DEFAULTS.still),
     syncBake: flag('syncbake', DEFAULTS.syncBake),
+    scene: q.get('scene') === 'pulsar' ? 'pulsar' : 'hole',
+    field: num(q.get('field'), DEFAULTS.field, 0, 20),
+    beam: num(q.get('beam'), DEFAULTS.beam, 0, 20),
     shot: (['arc', 'limb'].includes(q.get('shot') ?? '') ? q.get('shot') : DEFAULTS.shot) as Config['shot'],
     look: (['hole', 'star'].includes(q.get('look') ?? '') ? q.get('look') : '') as Config['look'],
     zoom: num(q.get('zoom'), DEFAULTS.zoom, 0.2, 40),

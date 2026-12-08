@@ -3,7 +3,9 @@ import { Renderer } from './render/renderer';
 import { Ambience } from './audio/ambience';
 import { Scopes } from './audio/scopes';
 import { Brand } from './brand';
-import { ARC_RADIUS, LIMB_RADIUS, lookAhead } from './scene/orbit';
+import { ARC_RADIUS, LIMB_RADIUS, lookAhead, missionSeconds } from './scene/orbit';
+import { systemAt } from './systems';
+import { STAR } from './scene/pulsar';
 import { fadeWhenIdle } from './idle';
 import { notes } from './notes';
 import { Probe } from './probe';
@@ -52,7 +54,13 @@ window.addEventListener('pointermove', (e) => {
 // ---- the craft seen from outside
 // It is one more view, beside the instruments': the `chase` tab, or `v`, steps out of the craft and back.
 // Drag turns the eye round it, the wheel moves it nearer or further.
-const chase = { yaw: 0.32, pitch: 0.14, metres: 70 };
+// Where the eye first stands, at each system: behind the craft at the hole, whose light comes up from below;
+// round on the lit side at the pulsar, where the only light is the star and the far side is black.
+const CHASE_HOME: Record<Config['scene'], { yaw: number; pitch: number; metres: number }> = {
+  hole: { yaw: 0.32, pitch: 0.14, metres: 70 },
+  pulsar: { yaw: 2.2, pitch: 0.22, metres: 34 },
+};
+const chase = { ...CHASE_HOME[cfg.scene] };
 const chasing = (): boolean => cfg.view === 'chase';
 /** Brings the control panel's widgets back in step after a setting is changed from outside it. */
 let syncControls: (() => void) | null = null;
@@ -146,15 +154,26 @@ function tick(elapsed: number): void {
     window.setTimeout(() => document.getElementById('boot')?.remove(), 1200);
   }
   brand?.sync(cfg.shot, cfg.view);
-  const marks = cfg.probe && panelsShown;
-  probe?.track(marks ? renderer.craft : [], marks ? renderer.vesper : null);
+  if (probe) {
+    const marks: Parameters<Probe['track']>[0] = [];
+    if (cfg.probe && panelsShown) {
+      for (const c of renderer.craft) marks.push({ ...c, note: `${c.range.toFixed(1)} rs` });
+      if (renderer.vesper) marks.push({ name: 'Vesper', ...renderer.vesper });
+      if (renderer.pulsarAt) marks.push({ name: 'Pulsar', ...renderer.pulsarAt, note: `${(STAR.rangeKm / 1000).toFixed(0)} × 10³ km` });
+    }
+    probe.track(marks);
+  }
+  probe?.syncView(cfg.view);
   // The sound follows the craft: brighter and a touch louder on the inner orbit.
-  if (renderer.camera) {
+  if (renderer.pulsar) ambience.followPulsar(renderer.pulsar);
+  else if (renderer.camera) {
     const range = Math.hypot(...renderer.camera.pos);
     // 1 on the inner orbit, 0 on the outer.
     ambience.setCloseness((LIMB_RADIUS - range) / (LIMB_RADIUS - ARC_RADIUS));
   }
-  if (probe && cfg.probe && panelsShown && renderer.camera) probe.update(elapsed, renderer.camera, canvas.width / canvas.height, cfg.shot, renderer.light, renderer.orbitPhase);
+  if (probe && cfg.probe && panelsShown && renderer.camera) {
+    probe.update(elapsed, { cam: renderer.camera, aspect: canvas.width / canvas.height, shot: cfg.shot, orbitPhase: renderer.orbitPhase, pulsar: renderer.pulsar, mission: missionSeconds() }, renderer.light);
+  }
 }
 
 window.addEventListener('resize', resize);
@@ -257,9 +276,10 @@ const syncSound = (): void => {
   // The sound is what the whiskers on the craft's mast pick up, so its scopes belong on
   // the observer card; without the card they fall back to the stats panel.
   const inCard = probe !== null && cfg.probe;
-  telemetry.placeAudio(inCard ? probe!.audioSlot : dock);
+  telemetry.placeAudio(inCard ? probe!.audioSlot : dock, systemAt(cfg.scene).card.sound);
   telemetry.setVisible(cfg.debug && panelsShown, cfg.scopes && cfg.sound && panelsShown, !inCard);
   probe?.setVisible(cfg.probe && panelsShown);
+  ambience.setScene(cfg.scene);
   ambience.setVolume(cfg.volume);
   ambience.setEnabled(cfg.sound);
   ambience.setHeld(paused || document.hidden);
@@ -276,28 +296,52 @@ if (cfg.ui) {
     syncSound();
   });
   fadeWhenIdle(() => cfg.uiFade);
-  probe = new Probe(document.getElementById('probe') as HTMLElement);
-  probe.setVisible(cfg.probe);
-  syncSound();
   const refresh = (): void => gui.controllersRecursive().forEach((c) => c.updateDisplay());
   syncControls = refresh;
+  probe = new Probe(
+    document.getElementById('probe') as HTMLElement,
+    (view) => {
+      cfg.view = view;
+      refresh();
+    },
+    cfg.scene,
+  );
+  probe.setVisible(cfg.probe);
+  syncSound();
   brand = new Brand(
     document.getElementById('brand') as HTMLElement,
     (shot) => {
       cfg.shot = shot;
       refresh();
     },
-    (view) => {
-      cfg.view = view;
+    () => notes.system(cfg.scene).open(),
+    cfg.scene,
+    (scene) => {
+      if (scene === cfg.scene) return;
+      cfg.scene = scene;
+      // Each system has its own instruments in the slots: start again from the imager.
+      cfg.view = 'wfi';
+      Object.assign(chase, CHASE_HOME[scene]);
+      build();
+      brand?.setScene(scene);
+      probe?.setScene(scene);
+      syncSound();
       refresh();
+      // The address follows, so a reload or a shared link lands on the same system.
+      const url = new URL(location.href);
+      if (scene === 'hole') url.searchParams.delete('scene');
+      else url.searchParams.set('scene', scene);
+      history.replaceState(null, '', url);
     },
-    () => notes().system.open(),
   );
 }
 // For the profiling scripts: read the renderer's stats from outside.
 if (import.meta.env.DEV) {
   const dev = window as unknown as Record<string, unknown>;
   dev.__spaceliveStats = () => renderer?.stats;
+  // And where the eye stands round the craft, to set from a capture script.
+  dev.__spaceliveChase = chase;
+  dev.__spaceliveAudio = () => ambience.status();
   // Renders `n` frames back to back and returns the wall-clock milliseconds per frame.
   dev.__spaceliveBench = (n: number) => {
     renderer?.finish();
