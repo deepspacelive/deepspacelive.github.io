@@ -718,9 +718,10 @@ void main() {
   vec3 cu = cubeUv(dir);
   vec2 jx = dFdx(cu.xy);
   vec2 jy = dFdy(cu.xy);
+  float solid = length(cross(dFdx(dir), dFdy(dir)));
   // Derivatives are taken above, outside the branch.
   if (T > 0.004) {
-    vec3 stars = uSkyGain * sky(dir, cu, jx, jy, calm);
+    vec3 stars = uSkyGain * sky(dir, cu, jx, jy, solid, calm);
     // The maps are of the disk; the sky stays as a faint grey reference.
     if (uView != 0) stars = vec3(dot(stars, vec3(0.3333))) * (uView == 3 ? 0.08 : 0.3);
     col += T * stars;

@@ -149,7 +149,8 @@ export class Renderer {
 
     const theme = THEMES[cfg.theme] ?? THEMES.abyss;
     const p = this.preset;
-    this.baker = new NebulaBaker(gl, p, this.formats.scene, theme, cfg.seed, cfg.nebula > 0);
+    // The pulsar's sky shows its nebula whatever the setting, in the view of the craft from outside.
+    this.baker = new NebulaBaker(gl, p, this.formats.scene, theme, cfg.seed, cfg.nebula > 0 || cfg.scene === 'pulsar');
 
     performance.mark('dsl:noise-start');
     this.noise = createNoiseTexture(gl);
@@ -690,7 +691,7 @@ export class Renderer {
         .f1('uBlur', this.chase ? 0 : (TELESCOPE.blur * CRAFT_RANGE) / (((2 * cam.tanFov) / rawScene.h) * depth))
 
         .f1('uStars', 0.5)
-        .f1('uNebula', 0.2);
+        .f1('uNebula', 0.07);
     }
     this.draw(rawScene);
 

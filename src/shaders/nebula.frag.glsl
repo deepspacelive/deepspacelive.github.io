@@ -1,6 +1,7 @@
 // Bakes the volumetric nebula into one cubemap face (tile by tile).
 // rgb = in-scattered + emitted radiance, a = transmittance (used to dim stars behind dust).
 #include "lib/common.glsl"
+#include "lib/cube.glsl"
 
 uniform int uFace;
 uniform float uSize;
@@ -13,17 +14,6 @@ uniform vec3 uLightCol[3];
 uniform vec3 uGalaxyN;
 
 out vec4 fragColor;
-
-vec3 faceDir(int f, vec2 ab) {
-  float a = ab.x;
-  float b = ab.y;
-  if (f == 0) return vec3(1.0, -b, -a);
-  if (f == 1) return vec3(-1.0, -b, a);
-  if (f == 2) return vec3(a, 1.0, b);
-  if (f == 3) return vec3(a, -1.0, -b);
-  if (f == 4) return vec3(a, -b, 1.0);
-  return vec3(-a, -b, -1.0);
-}
 
 float cloudMask(vec3 p, int octaves) {
   float m = smoothstep(-0.1, 0.4, fbm(p * 0.42 + uSeed.zxy, octaves));

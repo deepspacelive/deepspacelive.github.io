@@ -30,13 +30,17 @@ vec3 starLayer(vec3 cu, mat2 toPixels, float cells, float gain, float power, flo
 }
 
 // cu: cubeUv of the escape direction, jx/jy: its screen-space derivatives.
+// `solid`: how much sky this pixel covers, as length(cross(dFdx(d), dFdy(d))).
 // `calm` (0..1) is how strongly the ray was bent: lensed sky is blurred and
 // dimmed so the warped nebula reads as a soft glow instead of busy smears.
-vec3 sky(vec3 d, vec3 cu, vec2 jx, vec2 jy, float calm) {
+vec3 sky(vec3 d, vec3 cu, vec2 jx, vec2 jy, float solid, float calm) {
   float det = jx.x * jy.y - jx.y * jy.x;
   float nominal = uPixAngle * (4.0 / PI);
   float area = abs(det) / (nominal * nominal);   // sky area per pixel, 1 = unlensed
-  float lod = clamp(0.5 * log2(max(area, 1e-6)) + log2(uPixAngle / uEnvTexel), 0.0, 7.0);
+  // How blurred a copy of the nebula to read follows the sky this pixel covers. That is measured on the
+  // direction itself, which runs unbroken over the cube's edges: `area` above does not, and a nebula read by it
+  // shows every edge of the cube as a thin line of its blurriest copy.
+  float lod = clamp(0.5 * log2(max(solid / (uPixAngle * uPixAngle), 1e-6)) + log2(uPixAngle / uEnvTexel), 0.0, 7.0);
   vec4 neb = textureLod(uEnv, d, min(lod + calm * 5.0, 7.0));
   // A camera exposed for the disk would hardly record a nebula at all, so its
   // glow is turned well down; its dust still dims the stars behind it (neb.a).

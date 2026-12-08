@@ -259,7 +259,7 @@ void main() {
     vec3 toStar = -normalize(uCamPos);
     float off = acos(clamp(dot(rd, toStar), -1.0, 1.0)) / (uPixAngle * uPoint.x);
     vec3 point = vec3(0.62, 0.76, 1.0) * uFar * exp(-1.4 * off * off) * uPoint.y;
-    vec3 col = uSkyGain * sky(away, face, dFdx(face.xy), dFdy(face.xy), 1.0) + point;
+    vec3 col = uSkyGain * sky(away, face, dFdx(face.xy), dFdy(face.xy), length(cross(dFdx(away), dFdy(away))), 0.0) + point;
 
     fragColor = vec4(col, 0.0);
     return;

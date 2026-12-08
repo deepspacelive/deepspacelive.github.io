@@ -29,6 +29,8 @@ export class NebulaBaker {
 
   private readonly fbo: WebGLFramebuffer;
   private readonly program: Program;
+  private readonly down: Program;
+  private readonly levels: number;
   private cursor = 0;
 
   constructor(
@@ -41,7 +43,7 @@ export class NebulaBaker {
     glow: boolean,
   ) {
     this.size = glow ? preset.cubeSize : 256;
-    const levels = Math.floor(Math.log2(this.size)) + 1;
+    const levels = (this.levels = Math.floor(Math.log2(this.size)) + 1);
     this.texture = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.texture);
     gl.texStorage2D(gl.TEXTURE_CUBE_MAP, levels, internalFormat, this.size, this.size);
@@ -50,6 +52,7 @@ export class NebulaBaker {
     this.fbo = gl.createFramebuffer()!;
 
     this.program = new Program(gl, 'fullscreen.vert.glsl', 'nebula.frag.glsl', { NEB_STEPS: preset.nebulaSteps });
+    this.down = new Program(gl, 'fullscreen.vert.glsl', 'cube_down.frag.glsl');
 
     const r = rng(seed);
     const dir = (): Vec3 => normalize([r() * 2 - 1, r() * 2 - 1, r() * 2 - 1]);
@@ -109,16 +112,44 @@ export class NebulaBaker {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 
     if (this.cursor >= total) {
-      gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.texture);
-      gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
+      this.blurDown();
       this.done = true;
     }
     return this.done;
+  }
+
+  /**
+   * Makes the chain of ever-blurrier copies the picture reads the nebula from, level by level, each from the
+   * one above (see cube_down.frag.glsl for why not the built-in way).
+   */
+  private blurDown(): void {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.texture);
+    this.down.use().i1('uSrc', 0);
+    for (let level = 1; level < this.levels; level++) {
+      const size = this.size >> level;
+      // Only the level above may be read while this one is written.
+      gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_BASE_LEVEL, level - 1);
+      gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAX_LEVEL, level - 1);
+      gl.viewport(0, 0, size, size);
+      this.down.f1('uSize', size);
+      for (let face = 0; face < 6; face++) {
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, this.texture, level);
+        this.down.i1('uFace', face);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+    }
+    gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_BASE_LEVEL, 0);
+    gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAX_LEVEL, this.levels - 1);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
   dispose(): void {
     this.gl.deleteTexture(this.texture);
     this.gl.deleteFramebuffer(this.fbo);
     this.program.dispose();
+    this.down.dispose();
   }
 }
