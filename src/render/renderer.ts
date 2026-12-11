@@ -1,7 +1,10 @@
 import { PRESETS, THEMES, resolveQuality, type Config, type QualityName, type QualityPreset } from '../config';
 import { Program } from '../gl/program';
 import { createTarget, destroyTarget, pickFormats, type HdrFormats, type Target } from '../gl/target';
-import { computeCamera, pulsarCamera, type CameraState } from '../scene/camera';
+import { computeCamera, dwarfCamera, holeShot, pulsarCamera, type CameraState } from '../scene/camera';
+import { ENGINES, isRingPost, OCTAVES, PENUMBRA, STARLIGHT, RING, ringCamera, ringState, SHADE_RATE, SHADES, SPIN_RATE, SUN, BROADEST, type RingState } from '../scene/ring';
+import { FLOW_MAP } from '../scene/flowMap';
+import { DISK, DONOR_POLE_GRAVITY, dwarfState, L1, MU, PAIR, PAIR_SPEED, RING_COUNT, RING_STEP, ROCHE_SURFACE, SEPARATION_KM, STREAM, STREAM_POINTS, WATTS, WD_RADIUS, type DwarfState } from '../scene/dwarf';
 import type { Vec3 } from '../scene/layout';
 import { CRAFT_RANGE, PULSE_SIGMA, pulsarState, SEEN_PERIOD, TELESCOPE, type PulsarState } from '../scene/pulsar';
 import { companionPosition, CRAFT_RADIUS, craftPhase, missionSeconds, orbitSpeed, starState } from '../scene/orbit';
@@ -85,6 +88,8 @@ export class Renderer {
   private readonly vao: WebGLVertexArrayObject;
   private readonly baker: NebulaBaker;
   private readonly noise: WebGLTexture;
+  /** Where the white dwarf's pair keeps its gas: empty until the map is unpacked, and anywhere but at the pair. */
+  private readonly flow: WebGLTexture;
   private readonly scene: Program;
   private readonly down: Program;
   private readonly up: Program;
@@ -150,14 +155,32 @@ export class Renderer {
     const theme = THEMES[cfg.theme] ?? THEMES.abyss;
     const p = this.preset;
     // The pulsar's sky shows its nebula whatever the setting, in the view of the craft from outside.
-    this.baker = new NebulaBaker(gl, p, this.formats.scene, theme, cfg.seed, cfg.nebula > 0 || cfg.scene === 'pulsar');
+    this.baker = new NebulaBaker(gl, p, this.formats.scene, theme, cfg.seed, cfg.nebula > 0 || cfg.scene !== 'hole');
 
     performance.mark('dsl:noise-start');
     this.noise = createNoiseTexture(gl);
     performance.mark('dsl:noise-end');
+    this.flow = gl.createTexture()!;
+    const lay = (size: number, bytes: Uint8Array): void => {
+      gl.bindTexture(gl.TEXTURE_2D, this.flow);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, size, size, 0, gl.RG, gl.UNSIGNED_BYTE, bytes);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    };
+    lay(1, new Uint8Array(2));
+    if (cfg.scene === 'dwarf') {
+      const packed = Uint8Array.from(atob(FLOW_MAP.data), (c) => c.charCodeAt(0));
+      void new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer().then((raw) => {
+        if (!gl.isContextLost()) lay(FLOW_MAP.size, new Uint8Array(raw));
+        this.historyValid = false;
+      });
+    }
 
     const vs = 'fullscreen.vert.glsl';
-    this.scene = new Program(gl, vs, cfg.scene === 'pulsar' ? 'pulsar.frag.glsl' : 'scene.frag.glsl', {
+    this.scene = new Program(gl, vs, cfg.scene === 'pulsar' ? 'pulsar.frag.glsl' : cfg.scene === 'dwarf' ? 'dwarf.frag.glsl' : cfg.scene === 'ring' ? 'ring.frag.glsl' : 'scene.frag.glsl', {
+      OCTAVES,
+      RING_COUNT,
+      STREAM_POINTS,
       BH_STEPS: p.bhSteps,
       PULSAR_STEPS: Math.round(p.bhSteps * 1.6),
       DISK_OCT: p.diskOctaves,
@@ -239,6 +262,10 @@ export class Renderer {
   camera: CameraState | null = null;
   /** Where the pulsar's field stood in the last rendered frame; null at the hole. */
   pulsar: PulsarState | null = null;
+  /** Where the white dwarf's pair and the craft stood in the last rendered frame; null anywhere else. */
+  dwarf: DwarfState | null = null;
+  /** Where the ring and the craft stood in the last rendered frame; null anywhere else. */
+  ring: RingState | null = null;
   /** Set to look at the craft from outside: where the eye stands round it. Null for the craft's own picture. */
   chase: { yaw: number; pitch: number; metres: number } | null = null;
   private craftLayer: CraftLayer | null = null;
@@ -401,7 +428,7 @@ export class Renderer {
     // A frozen capture uses the given starting position alone, to be repeatable.
     const mission = missionSeconds();
     const start = (this.cfg.orbitStart * Math.PI) / 180;
-    this.orbitPhase = !this.cfg.orbit ? 0 : this.cfg.still ? start : (start + craftPhase(this.cfg.shot, mission)) % (2 * Math.PI);
+    this.orbitPhase = !this.cfg.orbit ? 0 : this.cfg.still ? start : (start + craftPhase(holeShot(this.cfg.shot), mission)) % (2 * Math.PI);
 
     const gl = this.gl;
     if (gl.isContextLost() || !this.sceneTarget) return;
@@ -450,7 +477,14 @@ export class Renderer {
     const star = starState(mission, this.orbitPhase);
     const pulsar = this.cfg.scene === 'pulsar';
     const aspect = this.canvas.width / this.canvas.height;
-    const cam = (this.camera = pulsar ? pulsarCamera(aspect, this.cfg.zoom) : computeCamera(time, pointerX, pointerY, aspect, this.cfg.shot, this.cfg.look, this.cfg.zoom, star.pos));
+    const dwarf = this.cfg.scene === 'dwarf';
+    // The pair and the craft go round on the real clock; a frozen capture reads the given time instead.
+    const pair = (this.dwarf = dwarf ? dwarfState(still ? time : mission) : null);
+    if (pair) this.orbitPhase = pair.orbit;
+    const built = (this.ring = this.cfg.scene === 'ring' ? ringState(still ? time : mission, isRingPost(this.cfg.shot) ? this.cfg.shot : 'floor') : null);
+    if (built) this.orbitPhase = built.orbit;
+    const away = pulsar || pair !== null || built !== null;   // anywhere but at the hole
+    const cam = (this.camera = built ? ringCamera(built, aspect, this.cfg.zoom) : pair ? dwarfCamera(pair, aspect, this.cfg.zoom) : pulsar ? pulsarCamera(aspect, this.cfg.zoom) : computeCamera(time, pointerX, pointerY, aspect, this.cfg.shot, this.cfg.look, this.cfg.zoom, star.pos));
     // The star turns, and the craft goes round it, on the real clock; a frozen capture reads the given time instead.
     // (Read before the eye is turned to look at the craft: the craft is where the picture is taken from.)
     const field = (this.pulsar = pulsar ? pulsarState(still ? time : mission, cam.pos, !still) : null);
@@ -483,16 +517,19 @@ export class Renderer {
       // its belt then lies along its orbit, an engine at each end of the line it flies.
       const H = [-cam.pos[0] / flatRange, 0, -cam.pos[2] / flatRange];
       let axes = [[0, 1, 2].map((i) => st * H[i] - ct * U[i]), [0, 1, 2].map((i) => ct * H[i] + st * U[i]), [-H[2], 0, H[0]]];
-      if (pulsar) {
-        // At the pulsar it flies as it does at the hole, with the star where the hole was: the two cameras in
-        // its belt look at the star along the same line of sight, fifteen degrees below the belt, and the cap
-        // looks at the sky a quarter-turn away from it. A ball of mirror does not mind which side the heat is on.
+      if (away) {
+        // Away from the hole it flies as it does there, with the star where the hole was: the two cameras in
+        // its belt look at the star along the same line of sight, fifteen degrees below the belt, the belt
+        // lies along the way it is going, and the cap looks at the sky a quarter-turn away from the star.
+        // A ball of mirror does not mind which side the heat is on.
         const S = cam.pos.map((v) => -v / eyeRange);
-        const lean = dot(U, S);
-        const up = U.map((v, i) => v - lean * S[i]);
-        const ul = Math.hypot(up[0], up[1], up[2]);
-        for (let i = 0; i < 3; i++) up[i] /= ul;
-        const right = [S[1] * up[2] - S[2] * up[1], S[2] * up[0] - S[0] * up[2], S[0] * up[1] - S[1] * up[0]];
+        // The way it goes: with the star's turning at the pulsar, along its own tilted orbit at the pair.
+        const way = pair ? pair.heading : built ? built.frame[0] : [cam.pos[2] / flatRange, 0, -cam.pos[0] / flatRange];
+        const slip = dot(way, S);
+        const right = way.map((v, i) => v - slip * S[i]);
+        const rl = Math.hypot(right[0], right[1], right[2]);
+        for (let i = 0; i < 3; i++) right[i] /= rl;
+        const up = [right[1] * S[2] - right[2] * S[1], right[2] * S[0] - right[0] * S[2], right[0] * S[1] - right[1] * S[0]];
         axes = [[0, 1, 2].map((i) => st * S[i] - ct * up[i]), [0, 1, 2].map((i) => ct * S[i] + st * up[i]), right];
       }
       for (let j = 0; j < 3; j++) {
@@ -513,7 +550,8 @@ export class Renderer {
     const view = this.cfg.view === 'chase' ? 0 : INSTRUMENTS.indexOf(this.cfg.view);
     const mapView = view > 0;
     // A mirror telescope has no colour fringes and no streaking lens: the pulsar's picture is taken without them.
-    const plainLens = mapView || (pulsar && !this.chase);
+    // Nor is the white dwarf's: its disk is small and very bright, and a streaking lens draws a bar across the frame from it.
+    const plainLens = mapView || ((pulsar || pair !== null || built !== null) && !this.chase);
 
     // The craft the picture is taken from is itself in orbit, going the same
     // way round as the gas, at the speed of its radius.
@@ -521,9 +559,9 @@ export class Renderer {
     // (Not when the craft is looked at from outside. Its speed, a fifth of light's, drags everything in the
     // picture a dozen degrees towards the way it is going: the hole is then not where the craft's bridge points,
     // nor the disk square under its shield, and the craft looks askew against its own surroundings.)
-    if (this.cfg.motion && this.cfg.orbit && !this.chase && !pulsar) {
+    if (this.cfg.motion && this.cfg.orbit && !this.chase && !away) {
       const flat = Math.hypot(cam.pos[0], cam.pos[2]);
-      const v = orbitSpeed(CRAFT_RADIUS[this.cfg.shot]);
+      const v = orbitSpeed(CRAFT_RADIUS[holeShot(this.cfg.shot)]);
       craftVel = [(-cam.pos[2] / flat) * v, 0, (cam.pos[0] / flat) * v];
     }
 
@@ -565,7 +603,7 @@ export class Renderer {
     let craftDir: [number, number, number] = [0, 0, 1];
     let craftColor: [number, number, number] = [0, 0, 0];
     this.companion = null;
-    if (this.cfg.shot === 'limb' && this.cfg.orbit && !pulsar) {
+    if (this.cfg.shot === 'limb' && this.cfg.orbit && !away) {
       const p = companionPosition(mission);
       const v = [p[0] - cam.pos[0], p[1] - cam.pos[1], p[2] - cam.pos[2]];
       const range = Math.hypot(v[0], v[1], v[2]);
@@ -619,7 +657,7 @@ export class Renderer {
     const pointWidth = Math.max(sceneScale, 0.6875);
     const pointGain = (sceneScale / pointWidth) ** 2;
 
-    this.vesper = pulsar ? null : this.locateStar(cam, star.pos, craftVel);
+    this.vesper = away ? null : this.locateStar(cam, star.pos, craftVel);
     // Which other craft to mark: SLV-2 sees SLV-1 close by, as a glint.
     this.pulsarAt = null;
     if (pulsar && this.chase) {
@@ -656,7 +694,7 @@ export class Renderer {
       .f1('uAmber', this.cfg.amber)
       .f1('uStreaks', this.cfg.streaks)
       .f1('uThick', this.cfg.thick)
-      .f1('uOrbitR', CRAFT_RADIUS[this.cfg.shot])
+      .f1('uOrbitR', CRAFT_RADIUS[holeShot(this.cfg.shot)])
       .f3('uCraftVel', craftVel)
       .f1('uHorizonGlow', this.cfg.horizonGlow)
       .f2('uJitter', jitter[0], jitter[1])
@@ -666,6 +704,53 @@ export class Renderer {
       .f2('uPoint', pointWidth, pointGain)
       .tex('uEnv', 0, gl.TEXTURE_CUBE_MAP, this.baker.texture)
       .tex('uNoise', 1, gl.TEXTURE_3D, this.noise);
+    if (pair) {
+      // What the white dwarf's light, and the belt's, would heat a surface that faces it to, one separation
+      // off, if half of it is soaked up.
+      const warming = (0.5 * (WATTS.dwarf + WATTS.belt)) / (4 * Math.PI * 5.670374e-8 * (SEPARATION_KM * 1000) ** 2);
+      this.scene
+        .f2('uPair', Math.cos(pair.turn), Math.sin(pair.turn))
+        .f1('uMu', MU)
+        .f1('uL1', L1)
+        .f1('uPhi', ROCHE_SURFACE)
+        .f1('uG0', DONOR_POLE_GRAVITY)
+        .f3('uDisk', [DISK.in, DISK.out, 0.3])
+        .f2('uDiskT', PAIR.diskKelvin[0], Math.log(PAIR.diskKelvin[1] / PAIR.diskKelvin[0]) / Math.log(DISK.out / DISK.in))
+        .f1('uWd', WD_RADIUS)
+        .f3('uKelvin', [PAIR.wdKelvin, PAIR.donorKelvin, PAIR.spotKelvin])
+        .f1('uIrr', warming)
+        .f3v('uStream', STREAM)
+        .f1v('uRing', pair.rings)
+        .f1('uRingStep', RING_STEP)
+        .f2('uFlicker', pair.flicker[0], pair.flicker[1])
+        .f1('uSpeedC', PAIR_SPEED / 299792458)
+        .f1('uGain', 20)
+        .f1('uThick', DISK.thick)
+        .tex('uFlow', 2, gl.TEXTURE_2D, this.flow)
+        .f3('uFlowBox', [FLOW_MAP.x0, FLOW_MAP.z0, FLOW_MAP.span])
+        .f1('uClock', (still ? time : mission) % 4000)
+        .f1('uStars', 0.5)
+        .f1('uNebula', 0.03);
+    }
+    if (built) {
+      this.scene
+        .m3('uLevel', new Float32Array([...built.frame[0], ...built.frame[1], ...built.frame[2]]))
+        .f4('uCraft', [built.rho, built.axial, built.k, built.kShade])
+        .f4('uRing', [RING.radius, RING.width / 2, RING.wall, 1 / BROADEST])
+        .f4('uShade', [SHADES.radius, SHADES.width / 2, SHADES.count, built.shade])
+        .f1('uPenumbra', PENUMBRA)
+        .f1v('uOffsets', built.offsets)
+        // The star's disc is drawn a few times white and no more: the lens's skirt and the bloom carry the rest.
+        .f3('uSun', [SUN.radius, 60, built.post === 'under' ? 0 : built.lit])
+        .f4('uEngine', [ENGINES.spacing, built.engine, ENGINES.flame, STARLIGHT])
+        .f1('uGain', 0.5 * built.open)
+        .f1('uDrift', built.drift)
+        .f3('uCraftVel', built.velocity)
+        .f2('uSpin', SPIN_RATE, SHADE_RATE)
+        // In the ring's shadow the exposure is long, and the sky comes out as a long exposure shows it.
+        .f1('uStars', built.post === 'under' ? 1 : 0.5)
+        .f1('uNebula', built.post === 'under' ? 0.22 : 0.03);
+    }
     if (field) {
       const { axis } = field;
       const depth = -(cam.mat[6] * cam.pos[0] + cam.mat[7] * cam.pos[1] + cam.mat[8] * cam.pos[2]);
@@ -707,7 +792,9 @@ export class Renderer {
     const settle = 1 - Math.exp(-Math.min(dtMs, 200) / 190);
     // The pulsar's field turns a degree a frame, and history is not turned with it: lean on the new frame there,
     // or every field line trails a smear behind it.
-    const blend = still || !this.historyValid ? 1 : Math.min(0.7, Math.max(pulsar ? 0.4 : 0, settle + motion * 12));
+    // (At the ring the floor runs past every craft in orbit, and history would smear it; the craft on the wall
+    // goes round with the floor, its picture stands still but for the weather, and it can lean on history as at the hole.)
+    const blend = still || !this.historyValid ? 1 : Math.min(0.7, Math.max(pulsar ? 0.4 : pair ? 0.25 : built ? (built.post === 'wall' ? 0 : 0.45) : 0, settle + motion * 12));
     const sceneT = this.history[this.frame & 1];
     this.taa
       .use()
@@ -724,10 +811,10 @@ export class Renderer {
     let shown = sceneT;
     // (Development builds only, for now: a release build leaves the craft's model out altogether.)
     if (this.chase && this.staged) {
-      this.craftLayer ??= createCraftLayer(gl, this.formats.scene, pulsar ? 'SLV-03' : undefined);
+      this.craftLayer ??= createCraftLayer(gl, this.formats.scene, pulsar ? 'SLV-03' : pair ? 'SLV-04' : built ? 'SLV-05' : undefined);
       // From the craft the star is a point. Its glint in a mirror is as wide as the mirror is uneven.
-      const star = pulsar ? 0.03 : undefined;
-      this.craftLayer.lay({ turn: craftTurn, eye: craftEye, metres: this.chase.metres, tanFov: cam.tanFov, craft: pulsar || this.cfg.shot !== 'arc' ? 2 : 1, time: (performance.now() / 1000) % 3600, star, track: pulsar ? 0.3 : 0.8 }, sceneT, this.staged, CRAFT_GAIN);
+      const star = pulsar ? 0.03 : pair ? 0.06 : built ? 0.05 : undefined;
+      this.craftLayer.lay({ turn: craftTurn, eye: craftEye, metres: this.chase.metres, tanFov: cam.tanFov, craft: away || this.cfg.shot !== 'arc' ? 2 : 1, time: (performance.now() / 1000) % 3600, star, track: pulsar ? 0.3 : pair ? 0.5 : 0.8 }, sceneT, this.staged, CRAFT_GAIN);
       gl.bindVertexArray(this.vao);
       shown = this.staged;
     }
@@ -864,6 +951,7 @@ export class Renderer {
     this.craftLayer?.dispose();
     this.craftLayer = null;
     gl.deleteTexture(this.noise);
+    gl.deleteTexture(this.flow);
     for (const p of [this.scene, this.down, this.up, this.streak, this.composite, this.taa]) p.dispose();
     if (this.pendingQuery) gl.deleteQuery(this.pendingQuery);
     gl.deleteVertexArray(this.vao);

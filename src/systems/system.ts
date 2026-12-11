@@ -1,6 +1,8 @@
 import type { Config, ViewName } from '../config';
 import type { CameraState, ShotMode } from '../scene/camera';
+import type { DwarfState } from '../scene/dwarf';
 import type { PulsarState } from '../scene/pulsar';
+import type { RingState } from '../scene/ring';
 
 /**
  * A system on watch, described once for everything that shows it: the title bar lists it and its craft, the
@@ -36,6 +38,10 @@ export interface Reading {
   orbitPhase: number;
   /** Where the pulsar's field stands; null anywhere else. */
   pulsar: PulsarState | null;
+  /** Where the white dwarf's pair and the craft stand; null anywhere else. */
+  dwarf: DwarfState | null;
+  /** Where the ring and the craft stand; null anywhere else. */
+  ring: RingState | null;
   /** Seconds since deployment, on a clock far away. */
   mission: number;
 }

@@ -1,4 +1,4 @@
-import { stationRange } from '../scene/camera';
+import { holeShot, stationRange } from '../scene/camera';
 import { clockRate, CRAFT_RADIUS, orbitPeriod, orbitSpeed, RS_SECONDS } from '../scene/orbit';
 import { clock, lens, PLAN, wedge, type System } from './system';
 
@@ -65,8 +65,8 @@ export const HOLE: System = {
         range: [range.toFixed(2), 'rs'],
         elev: [(Math.asin(cam.pos[1] / range) * DEG).toFixed(1), '°'],
         // Speed and period belong to the orbit; only the range follows the camera's drift.
-        speed: [orbitSpeed(CRAFT_RADIUS[shot]).toFixed(3), 'c'],
-        period: [((orbitPeriod(CRAFT_RADIUS[shot]) * RS_SECONDS) / 3600).toFixed(1), 'h'],
+        speed: [orbitSpeed(CRAFT_RADIUS[holeShot(shot)]).toFixed(3), 'c'],
+        period: [((orbitPeriod(CRAFT_RADIUS[holeShot(shot)]) * RS_SECONDS) / 3600).toFixed(1), 'h'],
         phase: [((((orbitPhase * DEG) % 360) + 360) % 360).toFixed(3), '°'],
         lens: lens(cam, aspect),
         rate: [`×${rate.toFixed(3)}`],

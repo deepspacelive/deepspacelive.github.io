@@ -1,3 +1,4 @@
+import { isRingPost, type RingPost } from './scene/ring';
 export type QualityName = 'low' | 'medium' | 'high' | 'ultra';
 
 export interface QualityPreset {
@@ -163,13 +164,13 @@ export interface Config {
   still: boolean;
   /** Bake the whole nebula in the first frame instead of time-slicing it. */
   syncBake: boolean;
-  /** What is being observed: the black hole and its disk, or the pulsar (a work in progress, reached by `scene=pulsar`). */
-  scene: 'hole' | 'pulsar';
+  /** What is being observed: the black hole and its disk, the pulsar, or the white dwarf and the star it feeds on. */
+  scene: 'hole' | 'pulsar' | 'dwarf' | 'ring';
   /** Pulsar: the magnetosphere and the beams drawn over the picture. Neither shows in visible light, so both are off unless asked for. */
   field: number;
   beam: number;
   /** Whose picture is shown: the craft low over the disk on the close orbit, or the one on the next orbit out. */
-  shot: 'arc' | 'limb';
+  shot: 'arc' | 'limb' | RingPost;
   /** Which instrument's picture is shown: the imager, the line-shift map, the thermal map or the X-ray map. */
   view: ViewName;
   /** Seconds without pointer movement before every panel fades out; 0 keeps them. */
@@ -294,10 +295,10 @@ export function loadConfig(search = location.search): Config {
     time: num(q.get('t'), DEFAULTS.time, 0, 1e7),
     still: flag('still', DEFAULTS.still),
     syncBake: flag('syncbake', DEFAULTS.syncBake),
-    scene: q.get('scene') === 'pulsar' ? 'pulsar' : 'hole',
+    scene: (['pulsar', 'dwarf', 'ring'].includes(q.get('scene') ?? '') ? q.get('scene') : 'hole') as Config['scene'],
     field: num(q.get('field'), DEFAULTS.field, 0, 20),
     beam: num(q.get('beam'), DEFAULTS.beam, 0, 20),
-    shot: (['arc', 'limb'].includes(q.get('shot') ?? '') ? q.get('shot') : DEFAULTS.shot) as Config['shot'],
+    shot: homeShot(q.get('scene') === 'ring' ? 'ring' : 'hole', q.get('shot')),
     look: (['hole', 'star'].includes(q.get('look') ?? '') ? q.get('look') : '') as Config['look'],
     zoom: num(q.get('zoom'), DEFAULTS.zoom, 0.2, 40),
     capture: flag('capture', DEFAULTS.capture),
@@ -308,6 +309,12 @@ export function loadConfig(search = location.search): Config {
     ),
     phase: num(q.get('phase'), DEFAULTS.phase, 0, 1),
   };
+}
+
+/** The craft a system is first seen from, or the one asked for if it flies there. */
+export function homeShot(scene: Config['scene'], asked?: string | null): Config['shot'] {
+  if (scene === 'ring') return asked && isRingPost(asked) ? asked : 'floor';
+  return asked === 'arc' || asked === 'limb' ? asked : DEFAULTS.shot;
 }
 
 /** Picks a preset from the GPU name; dynamic resolution absorbs the remaining variance. */

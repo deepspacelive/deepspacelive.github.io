@@ -1,4 +1,4 @@
-import { loadConfig, THEMES, type Config } from './config';
+import { homeShot, loadConfig, THEMES, type Config } from './config';
 import { Renderer } from './render/renderer';
 import { Ambience } from './audio/ambience';
 import { Scopes } from './audio/scopes';
@@ -59,6 +59,8 @@ window.addEventListener('pointermove', (e) => {
 const CHASE_HOME: Record<Config['scene'], { yaw: number; pitch: number; metres: number }> = {
   hole: { yaw: 0.32, pitch: 0.14, metres: 70 },
   pulsar: { yaw: 2.2, pitch: 0.22, metres: 34 },
+  dwarf: { yaw: 2.3, pitch: 0.2, metres: 34 },
+  ring: { yaw: 2.4, pitch: 0.25, metres: 34 },
 };
 const chase = { ...CHASE_HOME[cfg.scene] };
 const chasing = (): boolean => cfg.view === 'chase';
@@ -172,7 +174,7 @@ function tick(elapsed: number): void {
     ambience.setCloseness((LIMB_RADIUS - range) / (LIMB_RADIUS - ARC_RADIUS));
   }
   if (probe && cfg.probe && panelsShown && renderer.camera) {
-    probe.update(elapsed, { cam: renderer.camera, aspect: canvas.width / canvas.height, shot: cfg.shot, orbitPhase: renderer.orbitPhase, pulsar: renderer.pulsar, mission: missionSeconds() }, renderer.light);
+    probe.update(elapsed, { cam: renderer.camera, aspect: canvas.width / canvas.height, shot: cfg.shot, orbitPhase: renderer.orbitPhase, pulsar: renderer.pulsar, dwarf: renderer.dwarf, ring: renderer.ring, mission: missionSeconds() }, renderer.light);
   }
 }
 
@@ -321,6 +323,7 @@ if (cfg.ui) {
       cfg.scene = scene;
       // Each system has its own instruments in the slots: start again from the imager.
       cfg.view = 'wfi';
+      cfg.shot = homeShot(scene);
       Object.assign(chase, CHASE_HOME[scene]);
       build();
       brand?.setScene(scene);

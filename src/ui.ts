@@ -35,7 +35,7 @@ export function createControls(
   Object.assign(gui.domElement.style, { right: 'var(--hud-edge)', left: 'auto', top: 'var(--hud-edge)' });
 
   const camera = gui.addFolder('Camera');
-  camera.add(cfg, 'shot', ['arc', 'limb']).name('shot');
+  camera.add(cfg, 'shot', cfg.scene === 'ring' ? ['floor', 'rim', 'under', 'wall'] : ['arc', 'limb']).name('shot');
   camera.add(cfg, 'view', [...VIEWS]).name('view');
   camera.add(cfg, 'speed', 0, 5, 0.05).name('animation speed');
   camera.add(cfg, 'parallax').name('pointer parallax');
@@ -105,7 +105,7 @@ export function createControls(
     // A sheet laid over the picture has the keyboard to itself.
     if (document.querySelector('dialog[open]')) return;
     // 1 and 2 pick a craft.
-    const shot = ({ '1': 'arc', '2': 'limb' } as const)[e.key as '1' | '2'];
+    const shot = (cfg.scene === 'ring' ? ({ '1': 'floor', '2': 'rim', '3': 'under', '4': 'wall' } as const) : ({ '1': 'arc', '2': 'limb' } as const))[e.key as '1' | '2'];
     if (shot && !(e.target instanceof HTMLInputElement)) {
       cfg.shot = shot;
       gui.controllersRecursive().forEach((c) => c.updateDisplay());

@@ -1,5 +1,6 @@
 import session from './jupiter.session.json';
 import processorCode from './loopromeda-processor.js?raw';
+import { DwarfVoice } from './dwarf';
 import { PulsarVoice } from './pulsar';
 import type { PulsarState } from '../scene/pulsar';
 import { PULSE_SIGMA } from '../scene/pulsar';
@@ -26,12 +27,13 @@ export class Ambience {
   private enabled = false;
   private held = false;
   /** Which system is listened to. Each has its own voice; only the one on watch is let through. */
-  private scene: 'hole' | 'pulsar' = 'hole';
+  private scene: 'hole' | 'pulsar' | 'dwarf' | 'ring' = 'hole';
   private holeBus: GainNode | null = null;
   private pulsar: PulsarVoice | null = null;
+  private dwarf: DwarfVoice | null = null;
 
   /** Moves the listening to another system: its sound comes up as the last one's goes down. */
-  setScene(scene: 'hole' | 'pulsar'): void {
+  setScene(scene: 'hole' | 'pulsar' | 'dwarf' | 'ring'): void {
     if (scene === this.scene) return;
     this.scene = scene;
     this.applyScene(0.8);
@@ -55,7 +57,12 @@ export class Ambience {
       else param.value = value;
     };
     glide(holeBus.gain, this.scene === 'hole' ? 1 : 0);
+    if (this.scene === 'dwarf' && !this.dwarf) {
+      this.dwarf = new DwarfVoice(context);
+      this.dwarf.out.connect(gain);
+    }
     if (this.pulsar) glide(this.pulsar.out.gain, this.scene === 'pulsar' ? 1 : 0);
+    if (this.dwarf) glide(this.dwarf.out.gain, this.scene === 'dwarf' ? 1 : 0);
   }
 
   /** Turns the ambience on or off; safe to call repeatedly. */
