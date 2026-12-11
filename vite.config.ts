@@ -30,4 +30,6 @@ export default defineConfig({
   base: './',
   plugins: [leanShaders(), viteSingleFile()],
   build: { target: 'es2022' },
+  // The Mac app carries a copy of the built page: building it must not reload the page in the browser.
+  server: { watch: { ignored: ['**/mac/**'] } },
 });

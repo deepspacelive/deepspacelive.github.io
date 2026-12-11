@@ -45,6 +45,44 @@ Open `dist/index.html` directly, or point a wallpaper host at the `dist` folder:
 | Lively Wallpaper | Drag `dist/index.html` onto Lively |
 | Plash (macOS) | Add `dist/index.html` as a local website |
 
+### The Mac app
+
+`mac/` holds a desktop app of its own: the page drawn behind the desktop icons on every display, with a menu
+bar item (the app icon's ringed planet) to pick the system and craft, the frame rate and the quality, to pause,
+and to open it at login.
+It draws with the system's WebKit and has no window or Dock icon of its own.
+
+```sh
+mac/build.sh             # builds the page and the app: mac/build/DeepSpaceLive.app
+mac/build.sh universal   # for Apple silicon and Intel both
+open mac/build/DeepSpaceLive.app
+```
+
+`build.sh` signs the app for the Mac that built it only. `mac/release.sh` makes the copy to hand out: it signs
+the app with a Developer ID, has Apple notarize it, and packs it as `mac/build/DeepSpaceLive-<version>.dmg`, which
+opens on any Mac running macOS 13 or later without a warning. It reads the signing materials from a folder,
+`SIGNING_DIR` (default `~/.secrets`): a *Developer ID Application* certificate and key as
+`apple-developer-id/developer-id.p12` (its password beside it in `developer-id.p12.password`, the certificate as
+`developer-id.pem`), and an App Store Connect API key, `AuthKey_<key id>.p8` (Developer role), to notarize with.
+The certificate goes into a keychain of the script's own, deleted after.
+
+```sh
+APPLE_API_ISSUER=<issuer ID> mac/release.sh
+gh release create mac-v1.0.0 mac/build/DeepSpaceLive-1.0.0.dmg mac/build/DeepSpaceLive-1.0.0.dmg.sha256 \
+  --title "DeepSpaceLive for Mac 1.0.0"
+```
+
+The version is `CFBundleShortVersionString` in `mac/Info.plist`.
+
+A display's picture stops while windows cover all of it (*Pause When Covered*, on by default), while the
+displays sleep and while the screen is locked. On an M-series MacBook's built-in display at 30 fps it takes
+about a sixth of the GPU's time; *Low* quality cuts that by a third, and 15 fps by half.
+
+`mac/build/DeepSpaceLive.app/Contents/MacOS/DeepSpaceLive --snapshot out.png --query "scene=ring&shot=wall"` loads
+the page as the app does, prints what it reports (errors, GPU, size) and saves a picture: a check that the page
+works in WebKit. `--web <folder>` or `--url <address>` loads the page from elsewhere, such as `dist` or the dev
+server.
+
 ## Options
 
 Set through the host's property panel or the query string, e.g. `index.html?quality=high&fps=30`.
@@ -333,6 +371,7 @@ src/ui.ts                control panel
 src/dossier.ts           the craft's design notes, opened from the observer card
 src/craft3d.ts           the craft as a line model that can be turned by dragging
 src/idle.ts              fading the panels when the pointer rests
+mac/                     the Mac app: the page as the desktop picture, and its menu bar item
 ```
 
 ## Licence

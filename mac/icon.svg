@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!--
+    The app icon: a ringed planet on the macOS icon grid (an 824-point tile in a 1024 canvas). The ring's far half
+    goes behind the planet and its near half in front, each with a gap where it passes, so that the two read apart
+    down to sixteen pixels. Rendered to AppIcon.png (1024, transparent corners); the menu bar draws the same mark
+    in Mark.swift.
+  -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1c1e23"/>
+      <stop offset="1" stop-color="#0b0c0e"/>
+    </linearGradient>
+    <radialGradient id="body" cx="0.36" cy="0.3" r="0.85">
+      <stop offset="0" stop-color="#f8cfa2"/>
+      <stop offset="0.65" stop-color="#e8a46a"/>
+      <stop offset="1" stop-color="#c98149"/>
+    </radialGradient>
+    <!-- The far half of the ring stops short of the planet. -->
+    <mask id="behind" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <rect width="1024" height="1024" fill="#fff"/>
+      <circle cx="512" cy="512" r="174" fill="#000"/>
+    </mask>
+    <!-- The planet stops short of the near half. -->
+    <mask id="under" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <rect width="1024" height="1024" fill="#fff"/>
+      <path d="M200 512A312 70 0 0 0 824 512" transform="rotate(-20 512 512)" fill="none" stroke="#000" stroke-width="72"/>
+    </mask>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#tile)"/>
+  <g fill="none" stroke="#edb07a" stroke-width="36" stroke-linecap="round" transform="rotate(-20 512 512)">
+    <path d="M200 512A312 70 0 0 1 824 512" mask="url(#behind)"/>
+  </g>
+  <circle cx="512" cy="512" r="156" fill="url(#body)" mask="url(#under)"/>
+  <g fill="none" stroke="#edb07a" stroke-width="36" stroke-linecap="round" transform="rotate(-20 512 512)">
+    <path d="M200 512A312 70 0 0 0 824 512"/>
+  </g>
+</svg>

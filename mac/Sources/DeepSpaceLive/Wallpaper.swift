@@ -1,0 +1,73 @@
+import AppKit
+import WebKit
+
+/// One display's picture: a window that fills the screen at the level of the desktop, under its icons, takes no
+/// clicks, and stays put on every Space.
+@MainActor
+final class Wallpaper: NSObject, WKNavigationDelegate {
+  let screen: NSScreen
+  private let window: NSWindow
+  private let web: WKWebView
+  /// Called when the window comes into view or goes out of it.
+  var visibilityChanged: (() -> Void)?
+  private var paused = false
+
+  init(screen: NSScreen, configuration: WKWebViewConfiguration) {
+    self.screen = screen
+    window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+    window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)))
+    window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+    window.ignoresMouseEvents = true
+    window.isOpaque = true
+    window.backgroundColor = .black
+    window.hasShadow = false
+    window.isReleasedWhenClosed = false
+    window.animationBehavior = .none
+    web = WKWebView(frame: NSRect(origin: .zero, size: screen.frame.size), configuration: configuration)
+    // Black, not white, until the first frame is drawn.
+    web.setValue(false, forKey: "drawsBackground")
+    web.autoresizingMask = [.width, .height]
+    super.init()
+    web.navigationDelegate = self
+    window.contentView = web
+    window.setFrame(screen.frame, display: false)
+    window.orderFront(nil)
+    NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak self] _ in
+      MainActor.assumeIsolated { self?.visibilityChanged?() }
+    }
+  }
+
+  /// Whether any of the window can be seen, or it is all under other windows.
+  var visible: Bool { window.occlusionState.contains(.visible) }
+
+  func load(_ url: URL) {
+    web.load(URLRequest(url: url))
+  }
+
+  func setPaused(_ paused: Bool) {
+    guard paused != self.paused else { return }
+    self.paused = paused
+    web.setPagePaused(paused)
+  }
+
+  func setFrameRate(_ fps: Int) {
+    web.setPageFrameRate(fps)
+  }
+
+  func close() {
+    NotificationCenter.default.removeObserver(self)
+    web.stopLoading()
+    window.orderOut(nil)
+    window.close()
+  }
+
+  nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    // A page loaded while the picture is to be held starts held.
+    MainActor.assumeIsolated { if paused { web.setPagePaused(true) } }
+  }
+
+  nonisolated func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    // The page's process was stopped (by the system, or a crash): start it again.
+    MainActor.assumeIsolated { _ = web.reload() }
+  }
+}
