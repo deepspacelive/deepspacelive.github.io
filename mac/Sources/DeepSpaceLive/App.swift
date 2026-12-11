@@ -13,6 +13,12 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private var status: NSStatusItem?
   /// The displays are asleep, the screen is locked, or another user has the session.
   private var away = false
+  /// No one has touched the Mac for the time set in the menu.
+  private var idle = false
+  private let power = Power()
+  /// What the pages are drawn with: true while saving power on battery.
+  private var saving = false
+  private var watch: Timer?
 
   func applicationDidFinishLaunching(_ note: Notification) {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -22,7 +28,15 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     item.menu = menu
     status = item
 
+    saving = settings.saveOnBattery && power.saving
+    power.changed = { [weak self] in self?.powerChanged() }
     layout()
+    let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+      MainActor.assumeIsolated { self?.look() }
+    }
+    timer.tolerance = 0.3
+    RunLoop.main.add(timer, forMode: .common)
+    watch = timer
 
     let center = NotificationCenter.default
     center.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
@@ -69,7 +83,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private func layout() {
     walls.forEach { $0.close() }
     let screens = settings.allDisplays ? NSScreen.screens : Array(NSScreen.screens.prefix(1))
-    let url = source.url(settings.query())
+    let url = source.url(settings.query(saving: saving))
     walls = screens.map { screen in
       let wall = Wallpaper(screen: screen, configuration: configuration)
       wall.visibilityChanged = { [weak self] in self?.syncPause() }
@@ -80,7 +94,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   private func reload() {
-    let url = source.url(settings.query())
+    let url = source.url(settings.query(saving: saving))
     walls.forEach { $0.load(url) }
   }
 
@@ -89,10 +103,51 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     syncPause()
   }
 
-  /// A display's picture is held while it is paused, while no one is there to see it, or while it is covered.
+  /// Once a second: whether the Mac has been left alone, and how much of each display windows cover.
+  private func look() {
+    guard !away else { return }
+    var changed = false
+    let minutes = settings.idleMinutes
+    let idle = minutes > 0 && Watch.idleSeconds() >= Double(minutes * 60)
+    if idle != self.idle {
+      self.idle = idle
+      changed = true
+    }
+    if settings.pauseWhenCovered {
+      let shares = Watch.coveredShares(of: walls.map(\.screen))
+      for (wall, share) in zip(walls, shares) {
+        // Apart a little, so that a window moved about near the line does not stop and start it over and over.
+        let covered = share >= (wall.mostlyCovered ? 0.85 : 0.9)
+        if covered != wall.mostlyCovered {
+          wall.mostlyCovered = covered
+          changed = true
+        }
+      }
+    }
+    if changed { syncPause() }
+  }
+
+  /// A display's picture stops at once where no one can see it: the displays asleep, the screen locked, or the
+  /// window wholly covered. It comes to rest, slowing over a few seconds, when it is paused, when the Mac has been
+  /// left alone, or when windows cover nearly all of it; and it gets going again the same way.
   private func syncPause() {
     for wall in walls {
-      wall.setPaused(settings.paused || away || (settings.pauseWhenCovered && !wall.visible))
+      let unseen = away || (settings.pauseWhenCovered && !wall.visible)
+      let resting = settings.paused || idle || (settings.pauseWhenCovered && wall.mostlyCovered)
+      wall.setMotion(unseen ? .stopped : resting ? .settling : .running)
+    }
+  }
+
+  /// On battery or in Low Power Mode, and back: the frame rate changes in place, the quality with a reload.
+  private func powerChanged() {
+    let saving = settings.saveOnBattery && power.saving
+    guard saving != self.saving else { return }
+    let requality = settings.drawnQuality(saving: saving) != settings.drawnQuality(saving: self.saving)
+    self.saving = saving
+    if requality {
+      reload()
+    } else {
+      walls.forEach { $0.setFrameRate(settings.frameRate(saving: saving)) }
     }
   }
 
@@ -126,7 +181,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     menu.addItem(submenu("Frame Rate", FRAME_RATES.map { fps in
       ActionItem("\(fps) fps", checked: fps == settings.fps) { [unowned self] in
         settings.fps = fps
-        walls.forEach { $0.setFrameRate(fps) }
+        walls.forEach { $0.setFrameRate(settings.frameRate(saving: saving)) }
       }
     }))
     menu.addItem(submenu("Quality", QUALITIES.map { quality in
@@ -135,6 +190,13 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reload()
       }
     }))
+    if saving {
+      let fps = settings.frameRate(saving: true), quality = settings.drawnQuality(saving: true)
+      let label = QUALITIES.first { $0.id == quality }?.label ?? quality
+      let note = NSMenuItem(title: "Saving power: \(fps) fps, \(label)", action: nil, keyEquivalent: "")
+      note.isEnabled = false
+      menu.addItem(note)
+    }
     menu.addItem(.separator())
 
     menu.addItem(ActionItem(settings.paused ? "Resume" : "Pause", key: "p") { [unowned self] in
@@ -144,6 +206,17 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     menu.addItem(ActionItem("Pause When Covered", checked: settings.pauseWhenCovered) { [unowned self] in
       settings.pauseWhenCovered.toggle()
       syncPause()
+    })
+    menu.addItem(submenu("Pause When Idle", IDLE_MINUTES.map { minutes in
+      let title = minutes == 0 ? "Never" : minutes == 1 ? "After 1 Minute" : "After \(minutes) Minutes"
+      return ActionItem(title, checked: minutes == settings.idleMinutes) { [unowned self] in
+        settings.idleMinutes = minutes
+        look()
+      }
+    }))
+    menu.addItem(ActionItem("Save Power on Battery", checked: settings.saveOnBattery) { [unowned self] in
+      settings.saveOnBattery.toggle()
+      powerChanged()
     })
     if NSScreen.screens.count > 1 {
       menu.addItem(ActionItem("Show on All Displays", checked: settings.allDisplays) { [unowned self] in

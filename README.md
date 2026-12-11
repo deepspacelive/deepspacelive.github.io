@@ -74,9 +74,17 @@ gh release create mac-v1.0.0 mac/build/DeepSpaceLive-1.0.0.dmg mac/build/DeepSpa
 
 The version is `CFBundleShortVersionString` in `mac/Info.plist`.
 
-A display's picture stops while windows cover all of it (*Pause When Covered*, on by default), while the
-displays sleep and while the screen is locked. On an M-series MacBook's built-in display at 30 fps it takes
-about a sixth of the GPU's time; *Low* quality cuts that by a third, and 15 fps by half.
+A display's picture stops at once where no one can see it: while windows cover all of it, while the displays
+sleep and while the screen is locked. Where it can still be seen it comes to rest instead, slowing to a
+standstill over a few seconds, and later gets going again the same way, taking up where it stopped: while
+windows cover nine tenths of it or more (*Pause When Covered*, on by default), once the Mac has been left alone
+for three minutes (*Pause When Idle*), and when paused from the menu. On battery or in Low Power Mode it draws
+half as many frames, and on *Auto* at *Low* quality (*Save Power on Battery*, on by default).
+
+A frame costs the drawing, and about as much again in the window server, which puts the desktop back together
+for each new one. On an M-series MacBook's built-in display the black hole at 15 fps takes the app 85 to 200 ms
+of GPU time a second (the count moves with the GPU's clock), a tenth to a fifth of the GPU; 10 fps takes about
+a third off both, *Low* quality a third off the drawing alone, and a picture at rest costs nothing.
 
 `mac/build/DeepSpaceLive.app/Contents/MacOS/DeepSpaceLive --snapshot out.png --query "scene=ring&shot=wall"` loads
 the page as the app does, prints what it reports (errors, GPU, size) and saves a picture: a check that the page
@@ -350,7 +358,11 @@ does not need Loopromeda. The project file also opens in Loopromeda itself.
 - The instrument maps cost more than the photograph, because rays travel further
   before the gas turns opaque: about 7 ms (`wfi`), 9 ms (`tir`) and 12 ms (`xrm`) a
   frame at 1920×1080 on the development machine.
-- Rendering pauses while the page is hidden or the host reports it paused.
+- Rendering pauses while the page is hidden or the host reports it paused. A host can ask for the picture to
+  come to rest over some seconds instead, `wallpaperPropertyListener.setPaused(true, seconds)`: everything that
+  moves slows together, the orbits too, and drawing stops once it is still. `setPaused(false, seconds)` starts it
+  the same way. A picture its host paused takes up where it stopped; its orbits then run behind the real clock
+  by as long as it was paused.
 
 ## Layout
 

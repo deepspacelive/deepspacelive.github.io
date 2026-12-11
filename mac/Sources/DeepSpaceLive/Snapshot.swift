@@ -51,6 +51,8 @@ final class Snapshot: NSObject, WKScriptMessageHandler {
           error: (document.getElementById('err') || {}).textContent || '',
           gpu: gl ? (info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) : 'no WebGL2',
           floatTargets: !!(gl && gl.getExtension('EXT_color_buffer_float')),
+          hdrCanvas: !!(gl && gl.drawingBufferStorage && gl.drawingBufferToneMapping),
+          hdrScreen: matchMedia('(dynamic-range: high)').matches,
           view: [innerWidth, innerHeight, devicePixelRatio],
           canvas: [...document.querySelectorAll('canvas')].map((c) => c.width + 'x' + c.height),
         });

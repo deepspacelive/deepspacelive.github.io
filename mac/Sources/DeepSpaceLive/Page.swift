@@ -93,8 +93,9 @@ struct PageSource {
 
 extension WKWebView {
   /// Stops or starts the page's drawing, through the hook it keeps for wallpaper hosts.
-  func setPagePaused(_ paused: Bool) {
-    evaluateJavaScript("window.wallpaperPropertyListener && window.wallpaperPropertyListener.setPaused(\(paused))")
+  /// Pauses the page or starts it again: over `seconds` it slows to a standstill, or gets going, instead of at once.
+  func setPagePaused(_ paused: Bool, seconds: Double = 0) {
+    evaluateJavaScript("window.wallpaperPropertyListener && window.wallpaperPropertyListener.setPaused(\(paused), \(seconds))")
   }
 
   /// Changes the frame cap without loading the page again.

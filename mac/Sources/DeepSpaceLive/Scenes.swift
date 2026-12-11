@@ -28,7 +28,9 @@ let SCENES: [Scene] = [
   ]),
 ]
 
-let FRAME_RATES = [15, 24, 30, 60]
+let FRAME_RATES = [10, 15, 24, 30, 60]
+/// After how long without a key or the pointer moving the pictures come to rest; 0 is never.
+let IDLE_MINUTES = [1, 3, 10, 0]
 let QUALITIES: [(id: String, label: String)] = [("auto", "Auto"), ("low", "Low"), ("medium", "Medium"), ("high", "High"), ("ultra", "Ultra")]
 
 /// What the user has picked, kept between launches.
@@ -76,15 +78,37 @@ struct Settings {
     set { store.set(newValue, forKey: "paused") }
   }
 
+  /// Let the pictures come to rest once no one has touched the Mac for this many minutes (0: never).
+  var idleMinutes: Int {
+    get { store.object(forKey: "idleMinutes") as? Int ?? 3 }
+    set { store.set(newValue, forKey: "idleMinutes") }
+  }
+
+  /// On battery, or in Low Power Mode, draw half as many frames and, on Auto, at Low quality.
+  var saveOnBattery: Bool {
+    get { store.object(forKey: "saveOnBattery") as? Bool ?? true }
+    set { store.set(newValue, forKey: "saveOnBattery") }
+  }
+
+  /// The frame rate drawn at: the one picked, or while saving power half of it, and no fewer than ten.
+  func frameRate(saving: Bool) -> Int {
+    saving ? min(fps, max(10, fps / 2)) : fps
+  }
+
+  /// The quality drawn at: the one picked, or while saving power Low in place of Auto.
+  func drawnQuality(saving: Bool) -> String {
+    saving && quality == "auto" ? "low" : quality
+  }
+
   /// The page's address for these choices: the picture alone, without panels or sound.
-  func query() -> [URLQueryItem] {
+  func query(saving: Bool) -> [URLQueryItem] {
     let scene = self.scene
     var items = [
       URLQueryItem(name: "ui", value: "0"),
       URLQueryItem(name: "sound", value: "0"),
       URLQueryItem(name: "scene", value: scene.id),
-      URLQueryItem(name: "fps", value: String(fps)),
-      URLQueryItem(name: "quality", value: quality),
+      URLQueryItem(name: "fps", value: String(frameRate(saving: saving))),
+      URLQueryItem(name: "quality", value: drawnQuality(saving: saving)),
     ]
     if let craft = craft(of: scene) { items.append(URLQueryItem(name: "shot", value: craft.shot)) }
     return items

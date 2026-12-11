@@ -49,9 +49,16 @@ export const RS_SECONDS = 985.0 * (HOLE_MASS_SUNS / 1e8);
 
 /** Far-away seconds since the craft were deployed. */
 let ahead = 0;
+/** Seconds the picture has been held still for (see `holdClock`). */
+let held = 0;
 /** Looks `hours` into the future (or the past): every orbit is read off this clock, so the whole system moves with it. */
 export const lookAhead = (hours: number): void => void (ahead = hours * 3600);
-export const missionSeconds = (): number => Math.max(0, (Date.now() - DEPLOYED) / 1000 + ahead);
+/**
+ * Holds every orbit back by `seconds`. A wallpaper that its host paused takes up where it stopped, not where the
+ * craft have got to since: a picture that comes to rest and starts again does not jump.
+ */
+export const holdClock = (seconds: number): void => void (held += seconds);
+export const missionSeconds = (): number => Math.max(0, (Date.now() - DEPLOYED) / 1000 + ahead - held);
 
 /**
  * How fast each craft goes round, in radians per far-away second, which

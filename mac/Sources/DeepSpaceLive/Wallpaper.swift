@@ -10,7 +10,15 @@ final class Wallpaper: NSObject, WKNavigationDelegate {
   private let web: WKWebView
   /// Called when the window comes into view or goes out of it.
   var visibilityChanged: (() -> Void)?
-  private var paused = false
+  /// Other windows cover nearly all of it (see `Watch.coveredShares`); kept here between readings.
+  var mostlyCovered = false
+
+  /// Whether the picture moves: drawn as usual, coming to rest (and then still) while it can be seen, or stopped
+  /// at once where it cannot.
+  enum Motion { case running, settling, stopped }
+  private var motion = Motion.running
+  /// How long the picture takes to come to rest, and to get going again.
+  private static let settleSeconds = 6.0, startSeconds = 2.5
 
   init(screen: NSScreen, configuration: WKWebViewConfiguration) {
     self.screen = screen
@@ -44,10 +52,16 @@ final class Wallpaper: NSObject, WKNavigationDelegate {
     web.load(URLRequest(url: url))
   }
 
-  func setPaused(_ paused: Bool) {
-    guard paused != self.paused else { return }
-    self.paused = paused
-    web.setPagePaused(paused)
+  func setMotion(_ motion: Motion) {
+    guard motion != self.motion else { return }
+    let was = self.motion
+    self.motion = motion
+    NSLog("DeepSpaceLive: %@: %@", screen.localizedName, "\(motion)")
+    switch motion {
+    case .running: web.setPagePaused(false, seconds: Self.startSeconds)
+    case .settling: if was == .running { web.setPagePaused(true, seconds: Self.settleSeconds) }
+    case .stopped: web.setPagePaused(true)
+    }
   }
 
   func setFrameRate(_ fps: Int) {
@@ -63,7 +77,7 @@ final class Wallpaper: NSObject, WKNavigationDelegate {
 
   nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     // A page loaded while the picture is to be held starts held.
-    MainActor.assumeIsolated { if paused { web.setPagePaused(true) } }
+    MainActor.assumeIsolated { if motion != .running { web.setPagePaused(true) } }
   }
 
   nonisolated func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

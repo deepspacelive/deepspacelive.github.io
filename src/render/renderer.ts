@@ -422,9 +422,14 @@ export class Renderer {
     this.pendingQuery = null;
   }
 
-  render(time: number, dtMs: number, pointerX: number, pointerY: number): void {
+  /**
+   * Draws a frame. `time` is the picture's clock (sped up or slowed by the settings), `wall` seconds on the wall clock,
+   * slowed only while the picture comes to rest.
+   */
+  render(time: number, dtMs: number, pointerX: number, pointerY: number, wall = performance.now() / 1000): void {
     // Where the craft is on its orbit follows the real clock, counted from
-    // deployment and not sped up: the same for everyone, whenever they look.
+    // deployment and not sped up: the same for everyone, whenever they look
+    // (but for a wallpaper its host has paused: see holdClock).
     // A frozen capture uses the given starting position alone, to be repeatable.
     const mission = missionSeconds();
     const start = (this.cfg.orbitStart * Math.PI) / 180;
@@ -814,7 +819,7 @@ export class Renderer {
       this.craftLayer ??= createCraftLayer(gl, this.formats.scene, pulsar ? 'SLV-03' : pair ? 'SLV-04' : built ? 'SLV-05' : undefined);
       // From the craft the star is a point. Its glint in a mirror is as wide as the mirror is uneven.
       const star = pulsar ? 0.03 : pair ? 0.06 : built ? 0.05 : undefined;
-      this.craftLayer.lay({ turn: craftTurn, eye: craftEye, metres: this.chase.metres, tanFov: cam.tanFov, craft: away || this.cfg.shot !== 'arc' ? 2 : 1, time: (performance.now() / 1000) % 3600, star, track: pulsar ? 0.3 : pair ? 0.5 : 0.8 }, sceneT, this.staged, CRAFT_GAIN);
+      this.craftLayer.lay({ turn: craftTurn, eye: craftEye, metres: this.chase.metres, tanFov: cam.tanFov, craft: away || this.cfg.shot !== 'arc' ? 2 : 1, time: wall % 3600, star, track: pulsar ? 0.3 : pair ? 0.5 : 0.8 }, sceneT, this.staged, CRAFT_GAIN);
       gl.bindVertexArray(this.vao);
       shown = this.staged;
     }

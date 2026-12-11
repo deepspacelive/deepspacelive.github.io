@@ -3,7 +3,7 @@ import { Renderer } from './render/renderer';
 import { Ambience } from './audio/ambience';
 import { Scopes } from './audio/scopes';
 import { Brand } from './brand';
-import { ARC_RADIUS, LIMB_RADIUS, lookAhead, missionSeconds } from './scene/orbit';
+import { ARC_RADIUS, LIMB_RADIUS, holdClock, lookAhead, missionSeconds } from './scene/orbit';
 import { systemAt } from './systems';
 import { STAR } from './scene/pulsar';
 import { fadeWhenIdle } from './idle';
@@ -99,9 +99,65 @@ let syncControls: (() => void) | null = null;
 
 // ---- frame loop
 let simTime = cfg.time;
+/** Seconds on the wall clock, but slowed with everything else while the picture comes to rest. */
+let wallTime = performance.now() / 1000;
 let last = 0;
+/** Nothing is drawn: the host paused the picture, and it has come to rest. */
 let paused = false;
+/** The host wants the picture paused; it may still be slowing down. */
+let resting = false;
+/** When the picture came to rest (wall clock, ms): its orbits are held back by however long it stays so. */
+let stoppedAt = 0;
 let booted = false;
+
+/**
+ * How fast the picture's time runs, 0..1, and where it is going: a host can have the picture come to rest over a
+ * few seconds, and get going again the same way, instead of stopping dead. Everything that moves slows together,
+ * the orbits as well, and drawing stops only once it is still.
+ */
+const pace = { rate: 1, from: 1, to: 1, start: 0, ms: 0 };
+
+function rateAt(now: number): number {
+  if (pace.ms <= 0) return pace.to;
+  const k = Math.min(1, Math.max(0, (now - pace.start) / pace.ms));
+  return pace.from + (pace.to - pace.from) * k * k * (3 - 2 * k);
+}
+
+function easeTo(rate: number, seconds: number): void {
+  const now = performance.now();
+  pace.from = rateAt(now);
+  pace.to = rate;
+  pace.start = now;
+  pace.ms = seconds * 1000;
+  pace.rate = rateAt(now);
+}
+
+/** Stops drawing now, with the picture as it is. */
+function stop(): void {
+  if (!paused) stoppedAt = Date.now();
+  paused = true;
+  last = 0;
+}
+
+/**
+ * Pauses the picture or starts it again, for a host. Over `seconds` it slows to a standstill, or from one comes
+ * back up to speed; without them it stops or starts at once. Either way it takes up where it stopped.
+ */
+function setPaused(isPaused: boolean, seconds = 0): void {
+  resting = isPaused;
+  if (isPaused) {
+    if (seconds > 0 && !paused && renderer && !document.hidden) easeTo(0, seconds);
+    else stop();
+  } else {
+    if (paused) {
+      holdClock((Date.now() - stoppedAt) / 1000);
+      paused = false;
+      pace.rate = pace.from = pace.to = 0;
+    }
+    easeTo(1, seconds);
+  }
+  syncSound();
+}
 
 function frame(now: number): void {
   requestAnimationFrame(frame);
@@ -109,6 +165,8 @@ function frame(now: number): void {
     last = 0;
     return;
   }
+  pace.rate = rateAt(now);
+  if (resting && pace.rate <= 0.002) return stop();
   if (last === 0) last = now - 16.7;
   const elapsed = now - last;
   // Frame cap: skip this refresh if the next slot has not arrived yet.
@@ -126,7 +184,10 @@ function tick(elapsed: number): void {
   if (!renderer) return;
   const dt = Math.min(elapsed, 100);
 
-  if (!cfg.still) simTime += (dt / 1000) * cfg.speed;
+  if (!cfg.still) simTime += (dt / 1000) * cfg.speed * pace.rate;
+  wallTime += (dt / 1000) * pace.rate;
+  // Coming to rest or starting again, the orbits run slow with everything else.
+  if (pace.rate < 1) holdClock((dt / 1000) * (1 - pace.rate));
   const ease = 1 - Math.exp(-dt / 600);
   // Seen from outside, the pointer turns the eye instead of nudging the craft.
   const px = cfg.parallax && !chasing() ? pointerTX : 0;
@@ -139,7 +200,7 @@ function tick(elapsed: number): void {
     renderer.measureLight = probe !== null && cfg.probe && panelsShown && cfg.view === 'wfi';
     document.body.classList.toggle('chasing', chasing());
     renderer.chase = chasing() ? chase : null;
-    renderer.render(simTime, dt, pointerX, pointerY);
+    renderer.render(simTime, dt, pointerX, pointerY, wallTime);
   } catch (e) {
     showError(e);
     renderer = null;
@@ -243,10 +304,7 @@ host.wallpaperPropertyListener = {
   applyGeneralProperties(props: { fps?: number }) {
     if (props.fps) cfg.fps = props.fps;
   },
-  setPaused(isPaused: boolean) {
-    paused = isPaused;
-    syncSound();
-  },
+  setPaused,
 };
 
 // Lively Wallpaper
@@ -255,8 +313,7 @@ host.livelyPropertyListener = (name: string, value: unknown) => {
 };
 host.livelyWallpaperPlaybackChanged = (data: string) => {
   try {
-    paused = Boolean(JSON.parse(data).IsPaused);
-    syncSound();
+    setPaused(Boolean(JSON.parse(data).IsPaused));
   } catch {
     /* malformed host message: keep playing */
   }
@@ -284,7 +341,7 @@ const syncSound = (): void => {
   ambience.setScene(cfg.scene);
   ambience.setVolume(cfg.volume);
   ambience.setEnabled(cfg.sound);
-  ambience.setHeld(paused || document.hidden);
+  ambience.setHeld(resting || paused || document.hidden);
 };
 document.addEventListener('visibilitychange', syncSound);
 
@@ -345,6 +402,8 @@ if (import.meta.env.DEV) {
   // And where the eye stands round the craft, to set from a capture script.
   dev.__spaceliveChase = chase;
   dev.__spaceliveAudio = () => ambience.status();
+  // And how fast the picture's time runs, for a check that a host's pause eases in and out.
+  dev.__spacelivePace = () => ({ rate: pace.rate, paused, resting, simTime, mission: missionSeconds() });
   // Renders `n` frames back to back and returns the wall-clock milliseconds per frame.
   dev.__spaceliveBench = (n: number) => {
     renderer?.finish();
