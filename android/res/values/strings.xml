@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app">DeepSpaceLive</string>
+  <string name="author">deepspacelive.github.io</string>
+  <string name="description">A black hole, a pulsar or a ring round a star, seen from the craft watching them, on the real clock.</string>
+</resources>

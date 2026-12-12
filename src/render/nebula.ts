@@ -31,6 +31,7 @@ export class NebulaBaker {
   private readonly program: Program;
   private readonly down: Program;
   private readonly levels: number;
+  private readonly format: number;
   private cursor = 0;
 
   constructor(
@@ -43,6 +44,7 @@ export class NebulaBaker {
     glow: boolean,
   ) {
     this.size = glow ? preset.cubeSize : 256;
+    this.format = internalFormat;
     const levels = (this.levels = Math.floor(Math.log2(this.size)) + 1);
     this.texture = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.texture);
@@ -120,30 +122,42 @@ export class NebulaBaker {
 
   /**
    * Makes the chain of ever-blurrier copies the picture reads the nebula from, level by level, each from the
-   * one above (see cube_down.frag.glsl for why not the built-in way).
+   * one above (see cube_down.frag.glsl for why not the built-in way). Each face of a level is drawn into a spare
+   * and copied in, not drawn straight into its place: reading one level of a texture while drawing into another
+   * is allowed, but Android's web view refuses any draw that reads the texture it draws into, and the levels
+   * stayed black there.
    */
   private blurDown(): void {
     const gl = this.gl;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+    const spare = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_CUBE_MAP, spare);
+    gl.texStorage2D(gl.TEXTURE_CUBE_MAP, this.levels - 1, this.format, this.size >> 1, this.size >> 1);
+    const into = gl.createFramebuffer()!;
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.texture);
     this.down.use().i1('uSrc', 0);
     for (let level = 1; level < this.levels; level++) {
       const size = this.size >> level;
-      // Only the level above may be read while this one is written.
+      // Only the level above is read.
       gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_BASE_LEVEL, level - 1);
       gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAX_LEVEL, level - 1);
       gl.viewport(0, 0, size, size);
       this.down.f1('uSize', size);
       for (let face = 0; face < 6; face++) {
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, this.texture, level);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, spare, level - 1);
         this.down.i1('uFace', face);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, into);
+        gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, this.texture, level);
+        gl.blitFramebuffer(0, 0, size, size, 0, 0, size, size, gl.COLOR_BUFFER_BIT, gl.NEAREST);
       }
     }
     gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_BASE_LEVEL, 0);
     gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAX_LEVEL, this.levels - 1);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(into);
+    gl.deleteTexture(spare);
   }
 
   dispose(): void {

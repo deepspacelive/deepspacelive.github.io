@@ -97,6 +97,56 @@ the page as the app does, prints what it reports (errors, GPU, size) and saves a
 works in WebKit. `--web <folder>` or `--url <address>` loads the page from elsewhere, such as `dist` or the dev
 server.
 
+### The Android app
+
+`android/` is a wallpaper app for Android 8.0 and later, with one screen of choices opened from the launcher (or
+from the wallpaper picker): still or live, the system, the craft and its camera, and the title bar. With the chase
+camera, *Frame the craft* shows the picture over the whole screen, moving: one finger goes round the craft, two
+pinch it nearer or further, and *Use this view* keeps that place for the system (the page's `eye`); *Usual view*
+then *Use this view* goes back to the system's usual place (the page says it as `data-eye-home`). It shows the
+page, from inside the app, in a web view, in one of two ways:
+
+- **Still**, the default. The page is drawn once out of sight at the screen's full size, and the picture is set as
+  an ordinary wallpaper; then nothing of the app runs. The web view sits in a window on a display of the app's own
+  whose frames go to an image reader; once the page says its picture has settled (`data-settled` on the root
+  element, after the sky is baked and a few frames have built up), the newest frame is kept. It is drawn again on a
+  schedule (only when set, every 6 hours or every day, by JobScheduler, while the battery is not low). The home
+  screen's still has the title bar under the status bar, with a shade behind the status bar (`scrim`); the lock
+  screen's has neither, for the clock's sake.
+- **Live**, moving. A wallpaper service makes a private display out of the surface the system hands a wallpaper
+  and puts the web view in a window on it, so the page draws straight onto the wallpaper with the phone's GPU,
+  only while it can be seen (paused otherwise; the orbits keep to the real clock). Frame rate and quality are
+  chosen, and in Battery Saver it draws half as many frames, and on *Auto* at *Low* quality.
+
+It is built with the SDK's own tools, without Gradle:
+
+```sh
+android/build.sh                      # android/build/DeepSpaceLive-debug.apk
+adb install -r android/build/DeepSpaceLive-debug.apk
+```
+
+A debug build's page can be looked into from `chrome://inspect`. On an emulator, run it with
+`-gpu swiftshader_indirect` (with the host GPU, a headless emulator's web views draw nothing), and force a redraw
+with `adb shell cmd jobscheduler run -f io.github.deepspacelive.android 1`. The emulator's wallpaper service also
+crops a still to 9:16, the size it takes its screen to be, which cuts the title bar off. A phone keeps the still
+whole: on a 1080 × 2340 Galaxy (Android 17) it is set about 3 s after the tap, and the lock screen's copy under a
+second later. Installing there takes `adb install -r --user 0` where the phone has a second profile.
+
+`android/build.sh release` makes the copy to hand out, `android/build/DeepSpaceLive-<version>.apk`, signed with
+the release key (`DSL_KEYSTORE`, `DSL_KEY_ALIAS`; apksigner asks for the password). Every version must be signed
+with the same key, or it will not install over the last. The version is `android:versionName` in
+`android/AndroidManifest.xml` (and `android:versionCode` goes up by one each release); the page reads it for the
+sheet that offers the app (*android app* in the title bar, a phone on a narrow screen, or `#android`), whose
+button downloads `releases/download/android-v<version>/DeepSpaceLive-<version>.apk`.
+
+```sh
+DSL_KEYSTORE=<keystore> DSL_KEY_ALIAS=<alias> android/build.sh release
+gh release create android-v1.0.0 android/build/DeepSpaceLive-1.0.0.apk --title "DeepSpaceLive for Android 1.0.0"
+```
+
+Wallpaper Engine's Android app is not a way in: it plays only the scene and video wallpapers of its Windows app,
+not web ones.
+
 ## Options
 
 Set through the host's property panel or the query string, e.g. `index.html?quality=high&fps=30`.
@@ -395,6 +445,7 @@ src/dossier.ts           the craft's design notes, opened from the observer card
 src/craft3d.ts           the craft as a line model that can be turned by dragging
 src/idle.ts              fading the panels when the pointer rests
 mac/                     the Mac app: the page as the desktop picture, and its menu bar item
+android/                 the Android app: the page as a still or live wallpaper, and its screen of choices
 ```
 
 ## Licence

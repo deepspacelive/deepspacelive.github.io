@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The icon's ground: the Mac icon's tile, top to bottom. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+  <gradient android:angle="270" android:startColor="#1c1e23" android:endColor="#0b0c0e" />
+</shape>

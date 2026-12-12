@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The icon's mark: the ringed planet of mac/icon.svg, on the same 1024 grid, a little smaller (0.92), so that the
+  ring's rounded ends, its farthest reach at 330 units out, stay inside the 66 dp circle (313 units) that every
+  launcher's mask leaves whole. A vector drawable has no masks, so the gaps are
+  clips instead: the far half of the ring is two pieces that stop short of the planet, and the planet is drawn
+  twice, clipped above the near half's inner edge and below its outer edge. (The band's edges are taken as
+  ellipses, which at this size they all but are.) The planet's light is set in the ring's turned frame so that it
+  falls from the upper left as on the Mac.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+  <group android:pivotX="512" android:pivotY="512" android:scaleX="0.92" android:scaleY="0.92">
+    <group android:pivotX="512" android:pivotY="512" android:rotation="-20">
+      <!-- The far half, short of the planet on both sides (it meets r 174 at x 512 ± 163.5). -->
+      <path
+          android:pathData="M200,512 A312,70 0 0,1 348.5,452.4 M675.5,452.4 A312,70 0 0,1 824,512"
+          android:strokeColor="#edb07a"
+          android:strokeWidth="36"
+          android:strokeLineCap="round" />
+      <group>
+        <clip-path android:pathData="M0,0 H1024 V512 H788 A276,34 0 0,1 236,512 H0 Z" />
+        <path android:pathData="M356,512 a156,156 0 1,0 312,0 a156,156 0 1,0 -312,0 Z">
+          <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="492.3" android:centerY="438.4" android:gradientRadius="265">
+              <item android:offset="0" android:color="#f8cfa2" />
+              <item android:offset="0.65" android:color="#e8a46a" />
+              <item android:offset="1" android:color="#c98149" />
+            </gradient>
+          </aapt:attr>
+        </path>
+      </group>
+      <group>
+        <clip-path android:pathData="M0,512 H164 A348,106 0 0,0 860,512 H1024 V1024 H0 Z" />
+        <path android:pathData="M356,512 a156,156 0 1,0 312,0 a156,156 0 1,0 -312,0 Z">
+          <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="492.3" android:centerY="438.4" android:gradientRadius="265">
+              <item android:offset="0" android:color="#f8cfa2" />
+              <item android:offset="0.65" android:color="#e8a46a" />
+              <item android:offset="1" android:color="#c98149" />
+            </gradient>
+          </aapt:attr>
+        </path>
+      </group>
+      <!-- The near half, in front. -->
+      <path
+          android:pathData="M200,512 A312,70 0 0,0 824,512"
+          android:strokeColor="#edb07a"
+          android:strokeWidth="36"
+          android:strokeLineCap="round" />
+    </group>
+  </group>
+</vector>

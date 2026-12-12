@@ -4,3 +4,4 @@ dist
 .DS_Store
 mac/.build
 mac/build
+android/build
