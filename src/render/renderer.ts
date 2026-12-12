@@ -819,7 +819,22 @@ export class Renderer {
       this.craftLayer ??= createCraftLayer(gl, this.formats.scene, pulsar ? 'SLV-03' : pair ? 'SLV-04' : built ? 'SLV-05' : undefined);
       // From the craft the star is a point. Its glint in a mirror is as wide as the mirror is uneven.
       const star = pulsar ? 0.03 : pair ? 0.06 : built ? 0.05 : undefined;
-      this.craftLayer.lay({ turn: craftTurn, eye: craftEye, metres: this.chase.metres, tanFov: cam.tanFov, craft: away || this.cfg.shot !== 'arc' ? 2 : 1, time: wall % 3600, star, track: pulsar ? 0.3 : pair ? 0.5 : 0.8 }, sceneT, this.staged, CRAFT_GAIN);
+      // In the ring the craft is lit as the floor is, and opened up for the dark by as much as the picture is.
+      const ring = built
+        ? {
+            rho: built.rho,
+            k: -built.k,
+            halfWidth: RING.width / 2,
+            axial: built.axial,
+            // In a shade's shadow, or outside in the ring's own, no sunlight; the floor under it is in the same.
+            sun: built.post === 'under' ? 0 : built.lit,
+            shade: built.shade,
+            // By night the lit stretches of the arch (ring.frag.glsl's RINGSHINE). Outside, the ring's back, which
+            // fills half the sky there: starlight, and more than that the glow of its engines' flames along the rims.
+            ambient: built.post === 'under' ? STARLIGHT * 0.7 : 0.0014,
+          }
+        : undefined;
+      this.craftLayer.lay({ turn: craftTurn, eye: craftEye, metres: this.chase.metres, tanFov: cam.tanFov, craft: away || this.cfg.shot !== 'arc' ? 2 : 1, time: wall % 3600, star, track: pulsar ? 0.3 : pair ? 0.5 : 0.8, ring, open: built ? built.open : 1 }, sceneT, this.staged, CRAFT_GAIN);
       gl.bindVertexArray(this.vao);
       shown = this.staged;
     }

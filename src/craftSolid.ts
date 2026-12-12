@@ -1,4 +1,5 @@
 import { BALL, CAP_F, ENGINES, JETS, MAST, TABLE as TABLE_AT, TILT, WINDOWS } from './craft3d';
+import { FEATHER, SHADES } from './scene/ring';
 
 /**
  * The craft as a solid thing, for the view from outside it: the same shape as the line model in craft3d.ts
@@ -546,6 +547,17 @@ uniform float uTime;         // seconds, for the films' slow breathing
 uniform vec3 uEyePos;   // where the eye is, in the craft's axes
 uniform float uLine;    // > 0: a thin part, drawn in this shade
 uniform float uStar;    // > 0: the light is a star, a point on the cameras' line of sight; this is its glint's half-width
+// In the ring (x > 0): the craft's distance from the ring's axis, Mm; the ring's radius squared less that squared,
+// Mm² (below zero outside the ring, where no floor shows); the floor's half-width, and where across it the craft is.
+uniform vec4 uRing;
+// In the ring: the star's light on the craft (0 in a shade's shadow, 1 in full day); where the craft stands
+// against the shades' pattern, radians; and the faint light from all round (the lit arch by night, starlight
+// outside), all in the picture's units.
+uniform vec3 uRingLight;
+// How much the picture has opened up for the dark: the light the craft is lit by is scaled up by it here, before
+// it is stored, since in the ring's shadow it is far too faint for the half floats it is stored in. The craft's own
+// lamps and engines are not: they are drawn as they are at the hole, or opened up that far they would blind.
+uniform float uOpen;
 out vec4 o;
 
 const float BALL_R = ${BALL.r.toFixed(3)};
@@ -593,7 +605,61 @@ float reach(vec3 from, vec3 dir, bool open) {
 // The star's light, blue-white: what a surface squarely under it gathers, in the picture's units once the
 // picture is exposed for the craft and not for the star.
 const vec3 STARLIGHT = vec3(0.62, 0.76, 1.0) * 3.0;
+
+// --- In the ring. The craft is exposed as the floor is: the star's light is what a white floor under it sends
+// back, so a white part of the craft in sunlight is as bright as a cloud top.
+const vec3 SUNLIGHT = vec3(1.0);
+// The floor, seen from tens of thousands of kilometres: cloud over sea and land, and the air's blue over both.
+const vec3 CLOUD = vec3(0.70, 0.74, 0.82);
+const vec3 UNDER_CLOUD = vec3(0.11, 0.17, 0.25);
+// How much of the star gets past the shades at angle 'phi' round the ring, colour by colour: as ring.frag.glsl's
+// daylight(), without the star's own width, which is too small to tell from out here.
+vec3 dayAt(float phi) {
+  const float PITCH = 6.2831853 / ${SHADES.count.toFixed(1)};
+  float along = fract(phi / PITCH);
+  float edge = (along < 0.5 ? -min(along, 0.5 - along) : min(along - 0.5, 1.0 - along)) * PITCH;
+  float through = smoothstep(-${FEATHER.toFixed(4)} * PITCH, 0.0, edge);
+  return pow(vec3(through), vec3(0.5, 1.6, 4.0));
+}
+// What the craft sees in the ring: the floor below out to the rims, daylit where no shade stands over it and
+// mottled with weather; the arch it curves up into, a thin band across the black that passes behind the star;
+// the star; and the faint light from all round.
+// The faint light from all round, coloured: by night the arch's, bluish; outside, the ring's back, lit mostly by
+// the blue flames of its engines.
+vec3 around() {
+  return uRingLight.z * (uRing.y > 0.0 ? vec3(0.79, 1.0, 1.29) : vec3(0.55, 0.75, 1.0));
+}
+vec3 ringSky(vec3 dCraft, float blur) {
+  vec3 col = around() * 0.5;
+  float wide = uStar + 0.9 * blur;
+  float disc = smoothstep(cos(wide * 1.15), cos(wide * 0.85), dot(dCraft, AHEAD));
+  col += SUNLIGHT * uRingLight.x * 0.12 * disc / (wide * wide);
+  if (uRing.y <= 0.0) return col;
+  // Where the line of sight meets the ring: 'c' is how much it heads out from the star, towards the floor under
+  // the craft; past the horizon it heads across the ring to the far side, which is the arch.
+  float c = -dot(dCraft, AHEAD);
+  float across = dot(dCraft, UP);
+  float along = dCraft.z;
+  float r = uRing.x, k = uRing.y;
+  float t = k / max(r * c + sqrt(r * r * c * c + (c * c + along * along) * k), 1e-4);
+  // Across the floor, from its middle line, where the line of sight lands; and how wide the floor is to the eye
+  // there, so that far off, where it is a hairline, a rough surface spreads it wider and dimmer.
+  float y = uRing.w - t * across;
+  float half_ = uRing.z / t;
+  float shown = max(half_, 0.004 + 0.45 * blur);
+  float onFloor = smoothstep(shown * 1.15, shown * 0.85, abs(y) / t) * min(1.0, half_ / shown);
+  // Day or night there: the shades' pattern, as far round the ring as the line of sight has gone.
+  vec3 day = dayAt(uRingLight.y + atan(t * along, r + t * c));
+  // Weather near enough to see: storms and clear sky some hundreds of kilometres across. Further off it is a mean.
+  float near = (1.0 - blur) * smoothstep(1500.0, 60.0, t);
+  vec2 at = vec2(t * along, y);
+  float cloud = mix(0.5, smoothstep(0.3, 0.7, noise(vec3(at * 0.012, 1.7)) * 0.65 + noise(vec3(at * 0.05, 4.1)) * 0.35), near);
+  // (By night the floor is still lit faintly, by the lit stretches of the arch.)
+  return col + mix(UNDER_CLOUD, CLOUD, cloud) * (day + around()) * onFloor;
+}
+
 vec3 sky(vec3 dCraft, float blur) {
+  if (uRing.x > 0.0) return ringSky(dCraft, blur);
   if (uStar > 0.0) {
     // One point and nothing else. A surface spreads it by its own roughness, and what it spreads is as much dimmer.
     float wide = uStar + 0.9 * blur;
@@ -628,12 +694,23 @@ const vec3 FROM[12] = vec3[12](
   vec3(0.15, 0.62, -0.77), vec3(0.15, -0.62, -0.77), vec3(0.18, 0.0, -0.98),
   vec3(-0.45, 0.45, -0.77), vec3(-0.45, -0.45, -0.77), vec3(0.25, 0.0, -0.4));
 const float SHARE[12] = float[12](1.5, 1.1, 1.1, 0.9, 0.9, 0.7, 0.7, 0.7, 0.9, 0.5, 0.5, 0.0);
+// In the ring the floor is the other way, away from the star: straight down at it, and in two rings round that.
+const vec3 RING_FROM[9] = vec3[9](
+  vec3(-1.0, 0.0, 0.0),
+  vec3(-0.707, 0.707, 0.0), vec3(-0.707, -0.707, 0.0), vec3(-0.707, 0.0, 0.707), vec3(-0.707, 0.0, -0.707),
+  vec3(-0.26, 0.68, 0.68), vec3(-0.26, -0.68, 0.68), vec3(-0.26, 0.68, -0.68), vec3(-0.26, -0.68, -0.68));
+const float RING_SHARE[9] = float[9](1.0, 1.0, 1.0, 1.0, 1.0, 1.2, 1.2, 1.2, 1.2);
 
 void main() {
   const vec3 WARM = vec3(1.0, 0.72, 0.44);
   if (uLine > 0.0) {
     // Wires and rails: too thin to shade. They catch the light where the sheet does not stand in its way.
     float lit = 0.25 + 0.75 * reach(vPos, craftDir(FROM[0]), true);
+    if (uRing.x > 0.0) {
+      vec3 l = SUNLIGHT * uRingLight.x * reach(vPos, AHEAD, false) + 0.5 * ringSky(-AHEAD, 0.9) + around();
+      o = vec4(l * 0.3 * uLine * uOpen, 1.0);
+      return;
+    }
     if (uStar > 0.0) { o = vec4(STARLIGHT * 0.3 * uLine * reach(vPos, AHEAD, false), 1.0); return; }
     o = vec4(WARM * vec3(0.55, 0.52, 0.5) * uLine * lit * 0.5, 1.0);
     return;
@@ -835,19 +912,36 @@ void main() {
   // What is scattered: the light from every direction that can reach this point.
   vec3 lit = vec3(0.0);
   float open = 0.0;
-  for (int i = 0; i < 11; i++) {
-    vec3 way = craftDir(FROM[i]);
-    float see = reach(from, way, inWell);
-    lit += sky(way, 0.6) * SHARE[i] * max(dot(n, way), 0.0) * see;
-    open += SHARE[i] * see;
-  }
-  lit *= 0.42;
-  // Under a star there is one direction to gather from, and no second light to soften what it leaves dark.
   vec3 sunWay = AHEAD;
-  if (uStar > 0.0) {
+  if (uRing.x > 0.0) {
+    // In the ring the star is not the only light. The floor under the craft fills most of the sky on the side
+    // away from it, and sends back a third or more of the daylight that falls on it: the side of the craft that
+    // looks down at the floor is lit by it, blue and white, as the Moon's night side is by the Earth.
+    for (int i = 0; i < 9; i++) {
+      vec3 way = craftDir(RING_FROM[i]);
+      float see = reach(from, way, inWell);
+      lit += ringSky(way, 0.6) * RING_SHARE[i] * max(dot(n, way), 0.0) * see;
+      open += RING_SHARE[i] * see;
+    }
+    // (Scaled so that a part facing straight down, with nothing in its way, gathers the floor's own brightness.)
+    lit /= 5.076;
+    open *= 9.5 / 9.8;
     float see = inWell ? 0.0 : reach(from, sunWay, false);
-    lit = STARLIGHT * max(dot(n, sunWay), 0.0) * see;
-    open = 9.5;
+    lit += SUNLIGHT * uRingLight.x * max(dot(n, sunWay), 0.0) * see + around() * (0.4 + 0.6 * open / 9.5);
+  } else {
+    for (int i = 0; i < 11; i++) {
+      vec3 way = craftDir(FROM[i]);
+      float see = reach(from, way, inWell);
+      lit += sky(way, 0.6) * SHARE[i] * max(dot(n, way), 0.0) * see;
+      open += SHARE[i] * see;
+    }
+    lit *= 0.42;
+    // Under a star there is one direction to gather from, and no second light to soften what it leaves dark.
+    if (uStar > 0.0) {
+      float see = inWell ? 0.0 : reach(from, sunWay, false);
+      lit = STARLIGHT * max(dot(n, sunWay), 0.0) * see;
+      open = 9.5;
+    }
   }
 
   // What is mirrored: the disk, where the mirror's line of sight is clear. A rough surface mirrors a blur of it.
@@ -871,9 +965,10 @@ void main() {
   // And the glint of the hottest gas: small, hard, and far brighter than anything else on the craft.
   vec3 hotWay = uStar > 0.0 ? sunWay : craftDir(HOT);
   float hot = (uStar > 0.0 && inWell ? 0.0 : reach(from, hotWay, inWell)) * max(dot(n, hotWay), 0.0);
-  shine += (uStar > 0.0 ? STARLIGHT : vec3(1.0, 0.84, 0.62)) * fres * hot * highlight(n, normalize(hotWay + eye), rough) * 0.5;
+  vec3 hotLight = uRing.x > 0.0 ? SUNLIGHT * uRingLight.x * 2.0 : uStar > 0.0 ? STARLIGHT : vec3(1.0, 0.84, 0.62);
+  shine += hotLight * fres * hot * highlight(n, normalize(hotWay + eye), rough) * 0.5;
 
-  vec3 col = (paint * lit + shine) * shade + glow;
+  vec3 col = (paint * lit + shine) * shade * uOpen + glow;
   // Corners gather less: a touch darker wherever most of the disk is hidden.
   col *= 0.75 + 0.25 * open / 9.5;
   // Light, not yet a picture: the lens and the film come after.
@@ -947,6 +1042,13 @@ export interface CraftPose {
   star?: number;
   /** How bright to draw the line of the craft's orbit through it. Left out, no line is drawn. */
   track?: number;
+  /**
+   * Set in the ring, where the star is not the only light: the floor, the arch and the star as the craft sees them
+   * (see `uRing` and `uRingLight` in the shader). Distances in megametres.
+   */
+  ring?: { rho: number; k: number; halfWidth: number; axial: number; sun: number; shade: number; ambient: number };
+  /** How far the picture has opened up for the dark (the gain is that much higher): the craft's own lamps are not. */
+  open?: number;
 }
 
 export interface CraftLayer {
@@ -1098,6 +1200,10 @@ export function createCraftLayer(gl: WebGL2RenderingContext, format: number, sec
       gl.uniform1f(uCraft, pose.craft);
       gl.uniform1f(loc(prog, 'uTime'), pose.time);
       gl.uniform1f(loc(prog, 'uStar'), pose.star ?? 0);
+      const ring = pose.ring;
+      gl.uniform4f(loc(prog, 'uRing'), ring ? ring.rho : 0, ring?.k ?? 0, ring?.halfWidth ?? 0, ring?.axial ?? 0);
+      gl.uniform3f(loc(prog, 'uRingLight'), ring?.sun ?? 0, ring?.shade ?? 0, ring?.ambient ?? 0);
+      gl.uniform1f(loc(prog, 'uOpen'), pose.open ?? 1);
       gl.uniform1f(uLine, 0);
       gl.bindVertexArray(solid);
       gl.drawArrays(gl.TRIANGLES, 0, mesh.tris.length / 9);

@@ -20,7 +20,7 @@ export const RING_SYSTEM: System = {
   title: 'A ring built round a star, with a world on its inner face',
   craft: [
     { label: 'slv-5', title: 'Kestrel SLV-5, forty thousand kilometres over the floor', shot: 'floor' },
-    { label: 'slv-6', title: 'Kestrel SLV-6, higher, out beyond the rim wall', shot: 'rim' },
+    { label: 'slv-6', title: 'Kestrel SLV-6, 1.7 million kilometres over the floor', shot: 'rim' },
     { label: 'slv-9', title: 'Kestrel SLV-9, outside the ring, in the shadow of its back', shot: 'under' },
     { label: 'slv-10', title: 'Kestrel SLV-10, caught by the rim wall and carried round with the ring, on a ledge over the floor', shot: 'wall' },
   ],
@@ -61,7 +61,7 @@ export const RING_SYSTEM: System = {
     cells: [
       ['station', 'Orbit'], ['height', 'Over floor'], ['ground', 'Floor speed'],
       ['hour', 'Hour below'], ['light', 'Star showing'], ['period', 'Period'],
-      ['lens', 'Lens'], ['across', 'Off middle'], ['turn', 'Ring turns in'],
+      ['lens', 'Lens'], ['across', 'Off middle'], ['turn', 'Ring turns'],
     ],
     read: ({ cam, aspect, ring }): Record<string, Figure> => {
       if (!ring) return {};
@@ -69,10 +69,11 @@ export const RING_SYSTEM: System = {
       const hh = Math.floor(ring.hour), mm = Math.floor((ring.hour - hh) * 60);
       return {
         station: [NAMES[ring.post][2], ring.post === 'wall' ? 'carried' : 'circular'],
-        height: ring.height < 0 ? [(-ring.height * 1000).toFixed(0), 'km off its back'] : [(ring.height * 1000).toFixed(0), 'km'],
+        // Outside the ring the craft is under the floor: below zero, as the ring's own count has it.
+        height: [`${ring.height < 0 ? '−' : ''}${Math.abs(ring.height * 1000).toFixed(0)}`, 'km'],
         ground: [(ring.ground * 1000).toFixed(0), 'km/s'],
         hour: ring.post === 'under' ? ['—'] : [`${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`],
-        light: ring.post === 'under' ? ['0', '% · in the ring’s shadow'] : [(ring.lit * 100).toFixed(0), '%'],
+        light: ring.post === 'under' ? ['0', '% · shadow'] : [(ring.lit * 100).toFixed(0), '%'],
         period: [(orbit.seconds / 86400).toFixed(0), 'd'],
         lens: lens(cam, aspect),
         across: [(ring.axial * 1000).toFixed(0), 'km'],
@@ -108,7 +109,7 @@ export const RING_SYSTEM: System = {
         };
       },
     },
-    light: 'PHOT · light in the frame · 30 s',
+    light: 'PHOT · frame light · 30 s',
     sound: 'PWS · plasma wave · mast whiskers',
   },
 };

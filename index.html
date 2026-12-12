@@ -60,9 +60,13 @@
       #dock section + section:not([hidden]) { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--hud-line); }
       #dock section[hidden] + section { margin-top: 0; padding-top: 0; border-top: 0; }
       .hud .label { font-size: 7.5px; letter-spacing: 0.17em; text-transform: uppercase; color: var(--hud-dim); }
-      .hud .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 10px; }
+      /* Three even columns: a long reading wraps inside its own, instead of squeezing the names in the next. */
+      .hud .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 10px; }
       .hud .value { margin-top: 3px; font-size: 10px; white-space: nowrap; }
       .hud .value small { margin-left: 3px; font-size: 7.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--hud-dim); }
+      /* In the readouts' even columns a unit that has no room goes under its figure; neither is split. */
+      .hud .grid .value { white-space: normal; }
+      .hud .grid .value > * { display: inline-block; white-space: nowrap; }
       #dock .source { display: none; }
       #dock .legend { display: flex; gap: 10px; margin: 10px 0 5px; }
       #dock .legend .right { margin-left: auto; }
@@ -202,8 +206,8 @@
       #probe svg .ground { fill: var(--hud-accent); fill-opacity: 0.14; }
       #probe svg .pointer { fill: var(--hud-accent); }
       #probe .light { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--hud-line); }
-      #probe .light .legend { display: flex; margin: 0 0 5px; }
-      #probe .light .legend .right { margin-left: auto; }
+      #probe .light .legend { display: flex; gap: 12px; margin: 0 0 5px; }
+      #probe .light .legend .right { margin-left: auto; white-space: nowrap; }
       #probe .light b { font-weight: inherit; color: var(--hud-fg); }
       #probe canvas { display: block; }
       #probe section { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--hud-line); }

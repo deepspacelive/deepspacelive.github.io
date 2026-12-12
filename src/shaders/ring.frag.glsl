@@ -624,7 +624,13 @@ Seen floor_(vec3 rd, float t, float s, float v, float dth) {
   float streets = layer(blown.x * 0.7, blown.y * 1.3, foot, 85.0, 12, 17, 0.75);
   float cells = 1.0 - abs(layer(blown.x, blown.y, foot, 90.0, 13, 17, 0.7)) * 5.0;
   float cover = banks * 1.25 + fronts * 0.9 + 0.22 * streets + 0.04 * cells + 0.10 * wet + 0.04 * sea - 0.045;
-  float cloud = smoothstep(0.0, 0.13, cover);
+  // A cloud's edge, cut at a level, is not drawn sharper than a pixel can hold: far off, where the cover changes by
+  // more than the cut's width from one pixel to the next, the cut widens to that, and the edge of a bank comes out
+  // soft rather than in steps. (Taken across the pixel's neighbours, which at the floor's outline may not be on the
+  // floor at all: so no wider than the cut itself, and nothing where that comes out as no number.)
+  float edge_ = fwidth(cover);
+  edge_ = isnan(edge_) ? 0.0 : min(edge_, 0.13);
+  float cloud = smoothstep(-edge_, 0.13 + edge_, cover);
   float thick = smoothstep(0.03, 0.34, cover);
   // Over open water and warm ground, fields of small heaped cloud; and high over everything, thin streaks of ice.
   float heaps = smoothstep(0.0, 0.45, layer(blown.x, blown.y, foot * 2.0, 100.0, 13, 16, 0.75)) * smoothstep(-0.06, 0.06, layer(ws, v, foot, 105.0, 8, 11, 0.7) + 0.03 * sea);
@@ -728,10 +734,13 @@ Seen floor_(vec3 rd, float t, float s, float v, float dth) {
           // Thick cloud takes the light that falls on it as a matt wall does, by how square to the light its face
           // is: so a dome's crown is brightest and its flanks, and the clefts between its turrets, are dimmer. (Not
           // all the way: light let in at the crown comes out at the flanks too.) The face's slant is found from the
-          // height of the cloud a little way off along and across the ring.
-          float e = max(grain, 0.00025);
-          vec2 slope = vec2(cumulus(ss + e, vv, grain, share), cumulus(ss, vv + e, grain, share)) - tall;
-          slope /= e;
+          // height of the cloud a little way off along and across the ring, at the pixel's own grain and not the
+          // steps': so a heap's turrets and knobs show in its light, crowns bright and clefts dim, even where the
+          // line of sight is stepped too coarsely to find them in its outline (as a bump map shows what a mesh is
+          // too coarse to hold). Without them a heap seen from far up is one smooth lit dome, a pebble.
+          float e = max(foot, 0.00025);
+          float here = cumulus(ss, vv, foot, share);
+          vec2 slope = (vec2(cumulus(ss + e, vv, foot, share), cumulus(ss, vv + e, foot, share)) - here) / e;
           form = mix(1.0, inversesqrt(1.0 + dot(slope, slope)), 0.7);
           // And a thin cloud sends back less than a thick one (`CLOUD_SPREAD`), against a heap two kilometres deep.
           float x = spreadOf(tall);

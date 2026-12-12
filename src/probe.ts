@@ -273,14 +273,21 @@ export class Probe {
     });
     this.movePlan(r);
 
-    // Attitude: world up lands at (mat[1], mat[4]) in the frame, and the view's pitch is its forward y.
+    // Attitude against the craft's own up: the sky's, round a hole or a star; at the ring the floor's, the way to
+    // the axis (and outside it, away from its back). Up lands in the frame at (right·up, top·up), and the view's
+    // pitch is forward·up.
     const deg = 180 / Math.PI;
-    const roll = Math.atan2(r.cam.mat[1], r.cam.mat[4]) * deg;
-    const pitch = Math.asin(Math.max(-1, Math.min(1, r.cam.mat[7]))) * deg;
+    const m = r.cam.mat;
+    const u = r.ring ? r.ring.frame[1].map((x) => (r.ring!.height < 0 ? -x : x)) : [0, 1, 0];
+    const along = (o: number): number => m[o] * u[0] + m[o + 1] * u[1] + m[o + 2] * u[2];
+    const roll = Math.atan2(along(0), along(3)) * deg;
+    const pitch = Math.asin(Math.max(-1, Math.min(1, along(6)))) * deg;
     this.horizon.setAttribute('transform', `rotate(${roll.toFixed(2)}) translate(0 ${(pitch * PITCH_SCALE).toFixed(2)})`);
     this.pointer.setAttribute('transform', `rotate(${roll.toFixed(2)})`);
-    this.readouts.roll.textContent = `${roll.toFixed(1)}°`;
-    this.readouts.pitch.textContent = `${pitch.toFixed(1)}°`;
+    // Rounded to a tenth, and never minus nothing.
+    const angle = (a: number): string => `${(Math.abs(a) < 0.05 ? 0 : a).toFixed(1)}°`;
+    this.readouts.roll.textContent = angle(roll);
+    this.readouts.pitch.textContent = angle(pitch);
     // Both clocks count from deployment; the craft's runs slow against the far one.
     this.readouts.craft.textContent = clock(r.mission * craft.rate);
     this.readouts.far.textContent = clock(r.mission);

@@ -68,10 +68,12 @@ interface Orbit {
   node: number;
   /** Where on it the craft was at deployment, from the node, radians. */
   start: number;
-  /** The way the camera looks, in the craft's own level frame: degrees round from spinward, degrees up, roll, and how long the lens is. */
+  /**
+   * Where the camera looks: degrees round from spinward and degrees up, held level with the floor (outside the ring,
+   * along its back and up from the back's edge; see `ringCamera`). And how long the lens is.
+   */
   yaw: number;
   pitch: number;
-  roll: number;
   zoom: number;
   /** How bright the sky's stars come out: a picture exposed for daylight shows few. */
   sky: number;
@@ -80,19 +82,21 @@ interface Orbit {
 /**
  * - floor: forty thousand kilometres over the floor, in the ring's own plane but for a tilt of a seventh of a
  *   degree, which carries it from near one rim to near the other and back each year.
- * - rim: higher, and tipped enough to stand out beyond the rim wall for part of each year, looking back across.
+ * - rim: higher, on an orbit tipped a ninth of a degree, which carries it from side to side over the floor and back
+ *   each year. It stays well inside the rims: from beyond a rim wall, or near one, the floor would come in from a
+ *   corner of the picture.
  * - wall: the one that is not in orbit. It stands on top of a rim wall and goes round with the ring.
  * - under: outside the ring, in its plane and its shadow, looking along its back.
  */
 const ORBITS: Record<RingPost, Orbit> = {
-  floor: { a: RING.radius - 40, tilt: 380 / RING.radius, node: 0.4, start: 0.9, yaw: 180, pitch: -2, roll: -4, zoom: 1.0, sky: 0.006 },
-  rim: { a: RING.radius - 1_700, tilt: 1_900 / RING.radius, node: 2.2, start: 1.35, yaw: 163, pitch: 3, roll: 9, zoom: 1.0, sky: 0.006 },
+  floor: { a: RING.radius - 40, tilt: 380 / RING.radius, node: 0.4, start: 0.9, yaw: 180, pitch: -2, zoom: 1.0, sky: 0.006 },
+  rim: { a: RING.radius - 1_700, tilt: 300 / RING.radius, node: 2.2, start: 1.35, yaw: 180, pitch: -6, zoom: 1.0, sky: 0.006 },
   // Not in orbit at all: caught by the track along the top of a rim wall, carried round with the ring, and set
   // down on a ledge of the wall's inner face. It looks in across the floor and a little along it. (Its `a`, `tilt`,
   // `node` and `start` are where on the wall it stands.)
-  wall: { a: RING.radius - LEDGE, tilt: 0, node: 0, start: 3.0, yaw: 118, pitch: -15, roll: -3, zoom: 1.0, sky: 0.006 },
+  wall: { a: RING.radius - LEDGE, tilt: 0, node: 0, start: 3.0, yaw: 118, pitch: -15, zoom: 1.0, sky: 0.006 },
   // Outside the ring and in its plane, a little over a million kilometres off its back: in its shadow for good.
-  under: { a: RING.radius + 1_200, tilt: 260 / RING.radius, node: 1.2, start: 0.5, yaw: 0, pitch: 24, roll: 10, zoom: 0.8, sky: 0.6 },
+  under: { a: RING.radius + 1_200, tilt: 260 / RING.radius, node: 1.2, start: 0.5, yaw: 0, pitch: -8, zoom: 0.8, sky: 0.6 },
 };
 export const postOrbit = (post: RingPost): { radius: number; seconds: number; speed: number; tilt: number } => {
   const o = ORBITS[post];
@@ -222,35 +226,47 @@ export function ringState(seconds: number, post: RingPost): RingState {
 const mat = new Float32Array(9);
 
 /**
- * The eye is the craft. It holds itself level with the floor under it, the axis the ring turns about overhead,
- * and looks back the way the floor comes from.
+ * The eye is the craft. Over the floor it holds itself level with the floor under it, the axis the ring turns
+ * about overhead, and looks along the ring: the arch rises straight up the middle of the picture. Outside the
+ * ring it looks along the ring's back at the back's edge, where it turns away out of sight, and holds the back
+ * below it like the ground: it has no floor to be level with.
  */
 export function ringCamera(state: RingState, aspect: number, zoom = 1): CameraState {
   const o = ORBITS[state.post];
   const [T, U, A] = state.frame;
   const mix = (a: number, b: number, c: number): Vec3 => [a * T[0] + b * U[0] + c * A[0], a * T[1] + b * U[1] + c * A[1], a * T[2] + b * U[2] + c * A[2]];
-  const yaw = (o.yaw * Math.PI) / 180;
-  // On a tall screen the frame is turned up, to take in more of the arch.
-  const pitch = ((o.pitch + (aspect < 1 ? 14 : 0)) * Math.PI) / 180;
-  // Towards the middle of the ring's width, whichever side of it the craft is on.
-  const inward = state.post === 'rim' || state.post === 'wall' ? -Math.sign(state.axial || 1) : 0;
-  let forward = mix(Math.cos(pitch) * Math.cos(yaw), Math.sin(pitch), inward * Math.cos(pitch) * Math.abs(Math.sin(yaw)));
-  const up = U;
+  const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const norm = (a: Vec3): Vec3 => {
     const l = Math.hypot(...a);
     return [a[0] / l, a[1] / l, a[2] / l];
   };
-  forward = norm(forward);
-  let right = norm(cross(forward, up));
-  let top = cross(right, forward);
-  const roll = (o.roll * Math.PI) / 180;
-  if (roll !== 0) {
-    const cr = Math.cos(roll), sr = Math.sin(roll);
-    const r: Vec3 = [right[0] * cr + top[0] * sr, right[1] * cr + top[1] * sr, right[2] * cr + top[2] * sr];
-    top = [top[0] * cr - right[0] * sr, top[1] * cr - right[1] * sr, top[2] * cr - right[2] * sr];
-    right = r;
+  const yaw = (o.yaw * Math.PI) / 180;
+  // On a tall screen the frame is turned up, to take in more of the arch.
+  const pitch = ((o.pitch + (aspect < 1 ? 14 : 0)) * Math.PI) / 180;
+  let forward: Vec3;
+  let up: Vec3;
+  if (state.rho < RING.radius) {
+    // Towards the middle of the ring's width, whichever side of it the craft is on (for a camera turned across it).
+    const inward = -Math.sign(state.axial || 1);
+    forward = norm(mix(Math.cos(pitch) * Math.cos(yaw), Math.sin(pitch), inward * Math.cos(pitch) * Math.abs(Math.sin(yaw))));
+    up = U;
+  } else {
+    // The way to a point on the middle of the ring's back, `angle` radians round from the craft the way it looks.
+    const way = Math.cos(yaw) < 0 ? -1 : 1;
+    const toward = (angle: number): Vec3 => {
+      const phi = state.theta + way * angle;
+      return norm([RING.radius * Math.cos(phi) - state.pos[0], -state.pos[1], RING.radius * Math.sin(phi) - state.pos[2]]);
+    };
+    const edge = toward(Math.acos(RING.radius / state.rho));
+    const near = toward(0.3 * Math.acos(RING.radius / state.rho));
+    // Up is away from the near part of the back, square to the line of sight to its edge.
+    const d = dot(near, edge);
+    up = norm([d * edge[0] - near[0], d * edge[1] - near[1], d * edge[2] - near[2]]);
+    forward = norm([edge[0] * Math.cos(pitch) + up[0] * Math.sin(pitch), edge[1] * Math.cos(pitch) + up[1] * Math.sin(pitch), edge[2] * Math.cos(pitch) + up[2] * Math.sin(pitch)]);
   }
+  const right = norm(cross(forward, up));
+  const top = cross(right, forward);
   mat.set([...right, ...top, ...forward]);
   let tanFov = Math.tan(FOV_Y / 2);
   if (aspect < 1.5) tanFov *= Math.min(2.2, 1.5 / aspect);
