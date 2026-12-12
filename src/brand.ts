@@ -16,6 +16,16 @@ export const MARK_SVG =
  * then a tab for each craft there. Which of a craft's cameras is on screen is chosen on the craft's own card.
  * It wears the same glass as the other panels and hides together with them.
  */
+/** An app the bar offers: its tab, and the sheet the tab opens. */
+export interface App {
+  id: 'mac' | 'android';
+  label: string;
+  title: string;
+  open: () => void;
+  /** Drawn in place of the label where the bar has no room for it (index.html). */
+  icon?: string;
+}
+
 export class Brand {
   private readonly tabs = new Map<ShotMode, HTMLButtonElement>();
   private current: ShotMode | null = null;
@@ -39,6 +49,8 @@ export class Brand {
     private readonly about: () => void,
     private scene: Config['scene'],
     private readonly pickScene: (scene: Config['scene']) => void,
+    /** The apps the bar offers, each opening its sheet; none, and the bar has no entry for them. */
+    private readonly apps: readonly App[] = [],
   ) {
     // The wordmark's face travels inside the page: wallpaper hosts run offline.
     const face = new FontFace('Space Grotesk', `url(${groteskUrl}) format('woff2')`, { weight: '300' });
@@ -148,6 +160,19 @@ export class Brand {
       // A system with one craft has nothing to choose: its tab only says who is looking.
       if (c.shot) this.tabs.set(c.shot, b);
       else b.setAttribute('aria-pressed', 'true');
+    }
+    // Last, and apart from what is on screen: the page as a desktop picture or a phone's wallpaper.
+    if (this.apps.length) {
+      const nav = group('Apps');
+      nav.className = 'app';
+      for (const app of this.apps) {
+        const b = tab(nav, app.label, app.title, app.open);
+        b.className = app.id;
+        if (app.icon) {
+          b.setAttribute('aria-label', app.label);
+          b.innerHTML = `<span class="long">${app.label}</span>${app.icon}`;
+        }
+      }
     }
   }
 

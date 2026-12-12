@@ -104,6 +104,7 @@
       #brand button[aria-pressed="true"]::after { content: ""; position: absolute; left: 9px; right: 10px; bottom: 7px; height: 1px; background: var(--hud-accent); }
       /* The system on watch: it names where the page is, and a list of the others drops from it. */
       #brand button.pick { padding-right: 20px; color: var(--hud-fg); }
+      #brand button .icon { display: none; width: 9px; height: 12px; }
       #brand button.pick::after { content: ""; position: absolute; right: 9px; top: 50%; width: 4px; height: 4px; margin-top: -4px; border: solid var(--hud-dim); border-width: 0 1px 1px 0; transform: rotate(45deg); transition: transform 0.2s, margin 0.2s; }
       #brand button.pick[aria-expanded="true"]::after { transform: rotate(225deg); margin-top: -1px; }
       #systems {
@@ -286,17 +287,53 @@
       .sheet .payload th { width: 44px; font: 10px/1.9 var(--hud-mono); color: var(--hud-fg); }
       .sheet .payload td b { display: block; margin-bottom: 2px; font: 10px/1.4 var(--hud-mono); letter-spacing: 0.04em; color: var(--hud-fg); }
       .sheet .payload td.label { width: 150px; padding-right: 0; line-height: 2.6; text-align: right; }
+      /* The Mac app's sheet: a Mac's screen in the plans' hairlines, the app's own parts in the accent, and the one button. */
+      .sheet .plan .lit { stroke: var(--hud-accent); }
+      .sheet .plan .far { stroke-opacity: 0.55; }
+      .sheet .plan .ink { stroke: var(--hud-line); stroke-width: 0.42; stroke-linecap: round; }
+      .sheet .plan .hi { fill: var(--hud-accent); fill-opacity: 0.16; stroke: none; }
+      .sheet .plan .menu { fill: rgba(9, 10, 12, 0.78); stroke: var(--hud-line); }
+      .sheet .desk text { font-size: 0.78px; letter-spacing: 0.1em; }
+      .sheet .phones text { font-size: 0.66px; letter-spacing: 0.1em; }
+      .sheet .phones text.set { fill: var(--hud-accent); text-anchor: middle; }
+      .sheet .plan .dot { fill: var(--hud-accent); stroke: none; }
+      .sheet .get { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 16px; }
+      .sheet .get a {
+        display: inline-flex; align-items: center; gap: 9px; padding: 10px 14px 10px 12px; border: 1px solid var(--hud-accent); border-radius: 3px; text-decoration: none;
+        font: 7.5px/1 var(--hud-mono); letter-spacing: 0.17em; text-transform: uppercase; color: var(--hud-accent); transition: color 0.2s, background-color 0.2s;
+      }
+      .sheet .get a svg { flex: none; width: 11px; height: 11px; }
+      .sheet .get a:is(:hover, :focus-visible) { color: #fff; background: color-mix(in srgb, var(--hud-accent) 18%, transparent); outline: none; }
+      .sheet .steps { margin: 0; padding: 0 0 0 22px; }
+      .sheet .steps li { padding: 3px 0; font: 300 12px/1.55 var(--hud-display); color: rgba(236, 231, 222, 0.78); }
+      .sheet .steps li::marker { font: 9px var(--hud-mono); color: var(--hud-dim); }
+      .sheet :is(p, .spec) a { color: var(--hud-fg); text-decoration: none; border-bottom: 1px solid var(--hud-line); transition: color 0.2s, border-color 0.2s; }
+      .sheet :is(p, .spec) a:is(:hover, :focus-visible) { color: var(--hud-accent); border-color: var(--hud-accent); outline: none; }
       @media (max-width: 720px) {
         /* Small screens: the card spans the width above the copyright line, one column, scrolling inside itself when open. */
         :root { --hud-edge: 6px; }
         #brand { max-width: calc(100vw - 2 * var(--hud-edge)); }
         #brand .word { letter-spacing: 0.26em; }
+        /* No room in the bar for both, and no Mac to put that one on. */
+        #brand nav.app .mac { display: none; }
       }
       @media (max-width: 440px) {
         /* A phone held upright: the mark stands for the name, and the bar keeps its entries on one line. */
         #brand .word { display: none; }
         #brand { padding-left: 10px; }
         #brand nav { margin-left: 8px; }
+        #brand button .long { display: none; }
+        #brand button .icon { display: block; }
+        #brand nav.app button { padding: 0 8px; }
+      }
+      @media (max-width: 380px) {
+        /* The narrowest phones: the tabs a little closer, so that a system's four craft and the app still fit. */
+        #brand button { padding: 0 7px; }
+        #brand button[aria-pressed="true"]::after { left: 7px; right: 8px; }
+        #brand button.pick { padding-right: 18px; }
+        #brand button.pick::after { right: 7px; }
+        #brand nav { margin-left: 6px; padding-left: 3px; }
+        #brand nav.app button { padding: 0 6px; }
       }
       @media (max-width: 720px) {
         #probe { right: var(--hud-edge); bottom: calc(var(--hud-edge) + 28px); width: auto; max-width: none; }

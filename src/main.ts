@@ -2,7 +2,7 @@ import { homeShot, loadConfig, THEMES, type Config } from './config';
 import { Renderer } from './render/renderer';
 import { Ambience } from './audio/ambience';
 import { Scopes } from './audio/scopes';
-import { Brand } from './brand';
+import { Brand, type App } from './brand';
 import { ARC_RADIUS, LIMB_RADIUS, holdClock, lookAhead, missionSeconds } from './scene/orbit';
 import { systemAt } from './systems';
 import { STAR } from './scene/pulsar';
@@ -18,6 +18,23 @@ const errBox = document.getElementById('err') as HTMLDivElement;
 const cfg: Config = loadConfig();
 lookAhead(cfg.ahead);
 let renderer: Renderer | null = null;
+
+/**
+ * The apps the title bar offers. The Mac app's tab gives way on a narrow screen (index.html), where there is no Mac
+ * to put it on; an iPhone or iPad is offered neither.
+ */
+function apps(): App[] {
+  const list: App[] = [
+    { id: 'mac', label: 'mac app', title: 'DeepSpaceLive for Mac: this page as your desktop picture', open: () => notes.mac().open() },
+  ];
+  const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  // On a phone held upright the bar has no room for its name, and a phone with the arrow of a download stands for it.
+  const icon =
+    '<svg class="icon" viewBox="0 0 10 13" fill="none" stroke="currentColor" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<rect x="1.5" y="0.75" width="7" height="11.5" rx="1.3"/><path d="M5 3.4v4.4M3.3 6.2 5 7.9l1.7-1.7"/></svg>';
+  if (!apple) list.push({ id: 'android', label: 'android app', title: 'DeepSpaceLive for Android: this page as your phone’s wallpaper', open: () => notes.android().open(), icon });
+  return list;
+}
 
 function showError(e: unknown): void {
   errBox.hidden = false;
@@ -445,7 +462,20 @@ if (cfg.ui) {
       else url.searchParams.set('scene', scene);
       history.replaceState(null, '', url);
     },
+    cfg.wall ? [] : apps(),
   );
+  if (!cfg.wall) {
+    // `#mac` and `#android` open the sheet that offers that app, so a link can lead straight to it. Closing it
+    // takes the mark off the address again, so that the same link works a second time.
+    const offer = (): void => {
+      const sheet = location.hash === '#mac' ? notes.mac() : location.hash === '#android' ? notes.android() : null;
+      if (!sheet) return;
+      sheet.open();
+      sheet.dialog.addEventListener('close', () => history.replaceState(null, '', location.pathname + location.search), { once: true });
+    };
+    offer();
+    window.addEventListener('hashchange', offer);
+  }
 }
 // For the profiling scripts: read the renderer's stats from outside.
 if (import.meta.env.DEV) {

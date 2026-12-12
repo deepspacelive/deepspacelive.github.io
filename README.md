@@ -78,7 +78,10 @@ gh release create mac-v1.1.0 mac/build/DeepSpaceLive-1.1.0.dmg mac/build/DeepSpa
   --title "DeepSpaceLive for Mac 1.1.0"
 ```
 
-The version is `CFBundleShortVersionString` in `mac/Info.plist`.
+The version is `CFBundleShortVersionString` in `mac/Info.plist`; the page reads it from there for the sheet that
+offers the app (*mac app* in the title bar, or `#mac` on the address). That sheet's button downloads
+`releases/download/mac-v<version>/DeepSpaceLive-<version>.dmg`, so the release must be out before the page that
+names its version is deployed. (Not the newest release's image: the Mac and Android apps are released apart.)
 
 A display's picture stops at once where no one can see it: while windows cover all of it, while the displays
 sleep and while the screen is locked. Where it can still be seen it comes to rest instead, slowing to a
@@ -442,6 +445,8 @@ src/probe.ts             observer card and the markers on the other craft and th
 src/telemetry.ts         stats panel
 src/ui.ts                control panel
 src/dossier.ts           the craft's design notes, opened from the observer card
+src/macApp.ts            the sheet that offers the Mac app (`#mac`)
+src/androidApp.ts        the sheet that offers the Android app (`#android`)
 src/craft3d.ts           the craft as a line model that can be turned by dragging
 src/idle.ts              fading the panels when the pointer rests
 mac/                     the Mac app: the page as the desktop picture, and its menu bar item
