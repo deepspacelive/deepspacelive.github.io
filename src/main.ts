@@ -62,31 +62,68 @@ const CHASE_HOME: Record<Config['scene'], { yaw: number; pitch: number; metres: 
   dwarf: { yaw: 2.3, pitch: 0.2, metres: 34 },
   ring: { yaw: 2.4, pitch: 0.25, metres: 34 },
 };
-const chase = { ...CHASE_HOME[cfg.scene] };
+const chase = cfg.eye ? { yaw: cfg.eye[0], pitch: cfg.eye[1], metres: cfg.eye[2] } : { ...CHASE_HOME[cfg.scene] };
 const chasing = (): boolean => cfg.view === 'chase';
+/** An eye's place as `eye=` takes it. */
+const eyeText = (e: { yaw: number; pitch: number; metres: number }): string =>
+  [e.yaw, e.pitch, e.metres].map((v) => +v.toFixed(3)).join(',');
+/**
+ * Says where the eye stands, on the root element as `data-eye` in the form `eye=` takes, and where it stands for
+ * this system unless told otherwise, as `data-eye-home`: so that an app that lets someone frame the craft for a
+ * wallpaper can read the framing back, and keep nothing when it is the usual one.
+ */
+const tellEye = (): void => {
+  document.documentElement.dataset.eye = eyeText(chase);
+  document.documentElement.dataset.eyeHome = eyeText(CHASE_HOME[cfg.scene]);
+};
+tellEye();
 /** Brings the control panel's widgets back in step after a setting is changed from outside it. */
 let syncControls: (() => void) | null = null;
 {
-  let grip: [number, number] | null = null;
+  // Each finger or pointer down on the picture, where it was last. One turns the eye round the craft; two, pinched
+  // or spread, bring it nearer or take it further off.
+  const grips = new Map<number, [number, number]>();
+  const spread = (): number => {
+    const [a, b] = [...grips.values()];
+    return Math.hypot(a[0] - b[0], a[1] - b[1]);
+  };
+  const toMetres = (m: number): void => {
+    chase.metres = Math.max(11, Math.min(400, m));
+  };
   canvas.addEventListener('pointerdown', (e) => {
     if (!chasing()) return;
-    grip = [e.clientX, e.clientY];
+    grips.set(e.pointerId, [e.clientX, e.clientY]);
     canvas.setPointerCapture(e.pointerId);
   });
-  canvas.addEventListener('pointermove', (e) => {
+  const move = (e: PointerEvent): void => {
+    const grip = grips.get(e.pointerId);
     if (!grip) return;
-    // Dragging turns the craft with the hand: drag right and its right-hand side comes round to the front.
-    chase.yaw += (e.clientX - grip[0]) * 0.006;
-    chase.pitch = Math.max(-1.45, Math.min(1.45, chase.pitch + (e.clientY - grip[1]) * 0.006));
-    grip = [e.clientX, e.clientY];
-  });
-  const letGo = (): void => void (grip = null);
+    if (grips.size >= 2) {
+      const before = spread();
+      grips.set(e.pointerId, [e.clientX, e.clientY]);
+      const after = spread();
+      if (before > 0 && after > 0) toMetres(chase.metres * (before / after));
+    } else {
+      // Dragging turns the craft with the hand: drag right and its right-hand side comes round to the front.
+      chase.yaw += (e.clientX - grip[0]) * 0.006;
+      chase.pitch = Math.max(-1.45, Math.min(1.45, chase.pitch + (e.clientY - grip[1]) * 0.006));
+      grips.set(e.pointerId, [e.clientX, e.clientY]);
+    }
+    tellEye();
+  };
+  canvas.addEventListener('pointermove', move);
+  // Where frames come slowly the moves can all be folded into the lift: so the lift moves the eye too.
+  const letGo = (e: PointerEvent): void => {
+    move(e);
+    grips.delete(e.pointerId);
+  };
   canvas.addEventListener('pointerup', letGo);
-  canvas.addEventListener('pointercancel', letGo);
+  canvas.addEventListener('pointercancel', (e) => void grips.delete(e.pointerId));
   canvas.addEventListener('wheel', (e) => {
     if (!chasing()) return;
     e.preventDefault();
-    chase.metres = Math.max(11, Math.min(400, chase.metres * Math.exp(e.deltaY * 0.0015)));
+    toMetres(chase.metres * Math.exp(e.deltaY * 0.0015));
+    tellEye();
   }, { passive: false });
   window.addEventListener('keydown', (e) => {
     if (document.querySelector('dialog[open]') || e.target instanceof HTMLInputElement) return;
@@ -109,6 +146,8 @@ let resting = false;
 /** When the picture came to rest (wall clock, ms): its orbits are held back by however long it stays so. */
 let stoppedAt = 0;
 let booted = false;
+/** Whether the picture has settled (see Renderer.settled). */
+let settled = false;
 
 /**
  * How fast the picture's time runs, 0..1, and where it is going: a host can have the picture come to rest over a
@@ -215,6 +254,11 @@ function tick(elapsed: number): void {
     booted = true;
     document.body.classList.add('ready');
     window.setTimeout(() => document.getElementById('boot')?.remove(), 1200);
+  }
+  // And once it has settled, say so where a host keeping a still can see it (the Android app waits for this).
+  if (!settled && renderer.settled) {
+    settled = true;
+    document.documentElement.dataset.settled = '1';
   }
   brand?.sync(cfg.shot, cfg.view);
   if (probe) {
@@ -347,6 +391,12 @@ document.addEventListener('visibilitychange', syncSound);
 
 build();
 syncSound();
+if (cfg.wall) {
+  // A desktop picture: the panels keep clear of the menu bar and the Dock (the app moves them when those change).
+  document.body.classList.add('wall');
+  document.body.classList.toggle('scrim', cfg.scrim);
+  ['top', 'right', 'bottom', 'left'].forEach((side, i) => document.documentElement.style.setProperty(`--safe-${side}`, `${cfg.inset[i]}px`));
+}
 if (cfg.ui) {
   // H hides the title bar, the control panel and the audio panel together.
   const gui = createControls(cfg, build, syncSound, (visible) => {
@@ -364,6 +414,7 @@ if (cfg.ui) {
       refresh();
     },
     cfg.scene,
+    cfg.wall,
   );
   probe.setVisible(cfg.probe);
   syncSound();
@@ -382,6 +433,7 @@ if (cfg.ui) {
       cfg.view = 'wfi';
       cfg.shot = homeShot(scene);
       Object.assign(chase, CHASE_HOME[scene]);
+      tellEye();
       build();
       brand?.setScene(scene);
       probe?.setScene(scene);

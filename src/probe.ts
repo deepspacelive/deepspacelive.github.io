@@ -78,6 +78,8 @@ export class Probe {
     readonly host: HTMLElement,
     private readonly pickView: (view: ViewName) => void,
     scene: Config['scene'],
+    /** Always open: on a desktop picture no one can fold it, and its last state in the browser does not apply. */
+    private readonly open = false,
   ) {
     const head = document.createElement('div');
     head.className = 'head';
@@ -100,7 +102,7 @@ export class Probe {
     } catch {
       // Storage can be unavailable (private windows, wallpaper hosts): the default applies.
     }
-    setFolded(stored === null ? window.matchMedia('(max-width: 720px)').matches : stored === 'folded');
+    setFolded(this.open ? false : stored === null ? window.matchMedia('(max-width: 720px)').matches : stored === 'folded');
     fold.addEventListener('click', () => {
       const folded = !host.classList.contains('folded');
       setFolded(folded);

@@ -62,7 +62,6 @@ function heatPalette(kelvin: number): [number, number, number] {
   return [0, 1, 2].map((j) => (a[j] + (b[j] - a[j]) * k) * gain) as [number, number, number];
 }
 
-const FADE_IN_SECONDS = 3.5;
 
 /** Sub-pixel offsets (Halton 2,3), one per frame, for temporal anti-aliasing. */
 const JITTER: [number, number][] = Array.from({ length: 8 }, (_, i) => [halton(i + 1, 2) - 0.5, halton(i + 1, 3) - 0.5]);
@@ -125,6 +124,17 @@ export class Renderer {
   private fadeClock = 0;
   /** True once a frame of the picture has been drawn (the sky is baked and the shaders are in). */
   started = false;
+
+  /**
+   * True once the picture has faded in and the frames it blends over time have filled: from here on a frame is
+   * as good as any, for an app that keeps one as a still.
+   */
+  get settled(): boolean {
+    return this.started && this.fadeClock >= this.cfg.fadeIn && this.frame - this.startFrame >= 2 * JITTER.length;
+  }
+
+  /** The frame the picture was first drawn on. */
+  private startFrame = 0;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -453,6 +463,7 @@ export class Renderer {
 
     if (!this.started) {
       this.started = true;
+      this.startFrame = this.frame;
       performance.mark('dsl:first-frame');
     }
     this.pollTimer();
@@ -880,7 +891,7 @@ export class Renderer {
     }
 
     // --- composite to the backbuffer at display resolution
-    const fade = this.cfg.still ? 1 : smooth(this.fadeClock / FADE_IN_SECONDS);
+    const fade = this.cfg.still || this.cfg.fadeIn === 0 ? 1 : smooth(this.fadeClock / this.cfg.fadeIn);
     this.composite
       .use()
       .tex('uScene', 0, gl.TEXTURE_2D, graded.tex)

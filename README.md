@@ -107,7 +107,7 @@ Set through the host's property panel or the query string, e.g. `index.html?qual
 | `speed` | `0.05` | Animation speed multiplier (the gas's drift); the orbits run on the real clock regardless |
 | `scale` | `0` | Fixed scene render scale (0–1]; `0` = dynamic resolution |
 | `shot` | `limb` | Whose picture is shown: `arc` or `limb`, the two craft low over the disk |
-| `view` | `wfi` | Which view: `wfi` photograph, `spm` line-shift map, `tir` temperature map, `xrm` X-ray map, or `chase`, the craft itself seen from outside (drag to go round it, scroll to come closer; `V` steps out and back) |
+| `view` | `wfi` | Which view: `wfi` photograph, `spm` line-shift map, `tir` temperature map, `xrm` X-ray map, or `chase`, the craft itself seen from outside (drag to go round it, scroll or pinch to come closer; `V` steps out and back) |
 | `orbit` | `1` | The sky turns as the craft goes round its orbit, in real time, and the other craft shows in the `limb` picture when it is in frame; `0` holds the sky still |
 | `ahead` | `0` | Hours to look ahead of the real clock (negative looks back): every orbit moves with it. `view=xrm&ahead=<n>` set just after one of Vesper's passages shows the flare |
 | `parallax` | `0` | Camera reacts to the pointer |
@@ -132,10 +132,15 @@ Set through the host's property panel or the query string, e.g. `index.html?qual
 | `probe` | `1` | The observer card |
 | `controls` | `0` | The control panel (top right). On by default only when running the development server |
 | `fade` | `8` | Seconds without pointer movement before the panels fade out; `0` keeps them |
+| `wall` | `0` | The page is a desktop picture (the Mac and Android apps set it): the panels show what is on screen, nothing in them can be pressed, and they never fade |
+| `inset` | `0,0,0,0` | With `wall`: how much of each edge (top, right, bottom, left, in CSS pixels) the system's own bars take, such as the menu bar and the Dock; the panels keep clear of it |
+| `scrim` | `0` | With `wall`: a shade along the top, behind a phone's status bar, so that its icons read over a bright picture |
+| `fadein` | `3.5` | Seconds the picture takes to fade in from black; `0` shows it at once, as a still wants |
+| `eye` | | With `view=chase`: where the eye stands round the craft, as `yaw,pitch,metres` (radians, radians, 11–400 m); the page reports the current place as `data-eye` on the root element, for an app to read back |
 | `debug` | `0` | Stats panel: fps, GPU ms, render scale, audio level |
 
 Capture aids: `t=<sec>` start time, `still=1` freeze, `syncbake=1` bake the nebula in one
-frame, `phase=<deg>` an offset to where the craft is on its orbit, `look=hole|star` + `zoom=<n>`
+frame (the root element gets `data-settled="1"` once the picture has faded in and built up), `phase=<deg>` an offset to where the craft is on its orbit, `look=hole|star` + `zoom=<n>`
 to frame a subject. For profiling, `p_<presetKey>=<n>` overrides one value of the
 quality preset (for example `p_bhSteps=60`).
 

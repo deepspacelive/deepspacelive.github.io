@@ -173,12 +173,31 @@ export interface Config {
   shot: 'arc' | 'limb' | RingPost;
   /** Which instrument's picture is shown: the imager, the line-shift map, the thermal map or the X-ray map. */
   view: ViewName;
+  /**
+   * Seen from outside (`view=chase`): where the eye first stands round the craft, as `eye=<yaw>,<pitch>,<metres>`
+   * (radians round and up, and how far off). Left out, each system's own.
+   */
+  eye: [number, number, number] | null;
   /** Seconds without pointer movement before every panel fades out; 0 keeps them. */
   uiFade: number;
   /** Show the observer craft's card (bottom left). */
   probe: boolean;
   /** The control panel. On while developing; a build shows it only when asked (`controls=1`). */
   controls: boolean;
+  /**
+   * The page is a desktop picture (`wall=1`, from the Mac app): the panels say what is on screen, nothing in them
+   * can be pressed, and they never fade. `inset` (`inset=top,right,bottom,left`, CSS pixels) is the part of each
+   * edge the system's own bars take: the menu bar and the Dock. The app updates it as `--safe-top` and the rest.
+   */
+  wall: boolean;
+  inset: [number, number, number, number];
+  /**
+   * With `wall`: darken the sky a little under the top inset (`scrim=1`, from the Android app), so that a phone's
+   * clock and status icons stay legible over the bright parts of the picture.
+   */
+  scrim: boolean;
+  /** Seconds the picture takes to fade in from black at the start (`fadein`); 0 shows it at once, as a still wants. */
+  fadeIn: number;
   /** Dev capture aids: aim the camera at a subject and narrow the field of view. */
   look: '' | 'hole' | 'star';
   zoom: number;
@@ -231,8 +250,13 @@ export const DEFAULTS: Config = {
   beam: 0,
   shot: 'limb',
   view: 'wfi',
+  eye: null,
   probe: true,
   controls: import.meta.env.DEV,
+  wall: false,
+  inset: [0, 0, 0, 0],
+  scrim: false,
+  fadeIn: 3.5,
   uiFade: 8,
   look: '',
   zoom: 1,
@@ -242,6 +266,13 @@ export const DEFAULTS: Config = {
 };
 
 const QUALITIES = ['auto', 'low', 'medium', 'high', 'ultra'];
+
+/** The eye's place round the craft, `<yaw>,<pitch>,<metres>`, held within what dragging and zooming allow. */
+function eyeAt(v: string | null): [number, number, number] | null {
+  const [yaw, pitch, metres] = (v ?? '').split(',').map(Number);
+  if (![yaw, pitch, metres].every(Number.isFinite)) return null;
+  return [yaw, Math.max(-1.45, Math.min(1.45, pitch)), Math.max(11, Math.min(400, metres))];
+}
 
 function num(v: string | null, fallback: number, min: number, max: number): number {
   if (v === null || v === '') return fallback;
@@ -253,6 +284,7 @@ function num(v: string | null, fallback: number, min: number, max: number): numb
 export function loadConfig(search = location.search): Config {
   const q = new URLSearchParams(search);
   const flag = (k: string, d: boolean) => (q.has(k) ? q.get(k) !== '0' && q.get(k) !== 'false' : d);
+  const wall = flag('wall', false);
   const quality = q.get('quality') ?? '';
   const theme = q.get('theme') ?? '';
   return {
@@ -269,6 +301,7 @@ export function loadConfig(search = location.search): Config {
     ahead: num(q.get('ahead'), DEFAULTS.ahead, -100000, 100000),
     motion: flag('motion', DEFAULTS.motion),
     orbit: flag('orbit', DEFAULTS.orbit),
+    eye: eyeAt(q.get('eye')),
     view: (q.get('chase') === '1' && VIEWS.includes('chase') ? 'chase' : VIEWS.includes(q.get('view') as ViewName) ? q.get('view') : DEFAULTS.view) as ViewName,
     orbitStart: Number(q.get('phase') ?? DEFAULTS.orbitStart) || 0,
     doppler: num(q.get('doppler'), DEFAULTS.doppler, 0, 1),
@@ -289,8 +322,12 @@ export function loadConfig(search = location.search): Config {
     hdrPeak: num(q.get('hdrpeak'), DEFAULTS.hdrPeak, 1, 16),
     debug: flag('debug', DEFAULTS.debug),
     probe: flag('probe', DEFAULTS.probe),
-    controls: flag('controls', DEFAULTS.controls),
-    uiFade: Math.max(0, Number(q.get('fade') ?? DEFAULTS.uiFade) || 0),
+    wall,
+    inset: [0, 1, 2, 3].map((i) => num((q.get('inset') ?? '').split(',')[i] ?? null, 0, 0, 4000)) as Config['inset'],
+    scrim: wall && flag('scrim', DEFAULTS.scrim),
+    fadeIn: num(q.get('fadein'), DEFAULTS.fadeIn, 0, 10),
+    controls: !wall && flag('controls', DEFAULTS.controls),
+    uiFade: wall ? 0 : Math.max(0, Number(q.get('fade') ?? DEFAULTS.uiFade) || 0),
     ui: flag('ui', DEFAULTS.ui),
     time: num(q.get('t'), DEFAULTS.time, 0, 1e7),
     still: flag('still', DEFAULTS.still),

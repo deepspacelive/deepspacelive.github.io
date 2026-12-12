@@ -325,6 +325,28 @@
       .mark b { font-weight: inherit; color: rgba(236, 231, 222, 0.6); }
       .mark b:empty { display: none; }
 
+      /*
+       * A desktop picture (`wall=1`, from the Mac app). The panels stand clear of the menu bar and the Dock, which
+       * the app gives as the --safe-* insets, and further in from the edges than in a browser; the desktop's icons
+       * keep the top right. Nothing can be pressed, so what is only there to be pressed goes.
+       */
+      :root { --safe-top: 0px; --safe-right: 0px; --safe-bottom: 0px; --safe-left: 0px; }
+      body.wall { --hud-edge: 20px; }
+      body.wall :is(#brand, #scale, #probe) { left: calc(var(--safe-left) + var(--hud-edge)); }
+      body.wall #brand { top: calc(var(--safe-top) + var(--hud-edge)); }
+      body.wall #scale { top: calc(var(--safe-top) + var(--hud-edge) + 42px); }
+      /* Wider than in a browser: WebKit sets the readouts' face, SF Mono, wider than other browsers do, and here there is room. */
+      body.wall #probe { right: auto; bottom: calc(var(--safe-bottom) + var(--hud-edge)); width: 610px; }
+      body.wall :is(#brand, #probe) * { pointer-events: none; }
+      body.wall :is(#credit, #systems, #brand .about, #probe .notes, #probe .fold, #probe .cams) { display: none; }
+      body.wall #brand button.pick { padding-right: 9px; }
+      body.wall #brand button.pick::after { display: none; }
+      /* A phone's status bar: the sky darkened a little under it and fading out below, so that its clock reads. */
+      body.wall.scrim::before {
+        content: ""; position: fixed; inset: 0 0 auto 0; z-index: 1; height: calc(var(--safe-top) * 2.4 + 12px); pointer-events: none;
+        background: linear-gradient(rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0.3) 40%, transparent);
+      }
+
       /* The control panel wears the same glass. Folders are .lil-gui elements
          too and restate the library's defaults, so the variables are set on
          every one of them (the doubled class outranks the library's rule). */

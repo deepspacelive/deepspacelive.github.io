@@ -141,7 +141,7 @@ export class Brand {
       }),
     );
     // Beside it, the notes on the system the page is at.
-    tab(system, 'notes', `Notes on this system: ${here.title.charAt(0).toLowerCase()}${here.title.slice(1)}`, () => this.about());
+    tab(system, 'notes', `Notes on this system: ${here.title.charAt(0).toLowerCase()}${here.title.slice(1)}`, () => this.about()).className = 'about';
     const craft = group('Craft');
     for (const c of here.craft) {
       const b = tab(craft, c.label, c.title, () => c.shot && this.pick(c.shot));
