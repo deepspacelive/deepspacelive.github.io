@@ -48,8 +48,28 @@ final class Wallpaper: NSObject, WKNavigationDelegate {
   /// Whether any of the window can be seen, or it is all under other windows.
   var visible: Bool { window.occlusionState.contains(.visible) }
 
-  func load(_ url: URL) {
-    web.load(URLRequest(url: url))
+  /// Loads the page at `query`, telling it how much of the screen's edges the menu bar and the Dock take.
+  func load(_ source: PageSource, _ query: [URLQueryItem]) {
+    shownInsets = insets
+    let inset = URLQueryItem(name: "inset", value: shownInsets.map(String.init).joined(separator: ","))
+    web.load(URLRequest(url: source.url(query + [inset])))
+  }
+
+  /// How much of each edge of the screen (top, right, bottom, left, in points, which the page takes as CSS pixels)
+  /// the menu bar and the Dock take, for the page's panels to keep clear of.
+  private var insets: [Int] {
+    let all = screen.frame, free = screen.visibleFrame
+    return [all.maxY - free.maxY, all.maxX - free.maxX, free.minY - all.minY, free.minX - all.minX].map { Int($0.rounded()) }
+  }
+  private var shownInsets: [Int] = []
+
+  /// Moves the page's panels when the Dock or the menu bar has changed size or place since the page was loaded.
+  func syncInsets() {
+    let now = insets
+    guard now != shownInsets else { return }
+    shownInsets = now
+    let sides = zip(["top", "right", "bottom", "left"], now).map { "s.setProperty('--safe-\($0)', '\($1)px');" }.joined()
+    web.evaluateJavaScript("(s => { \(sides) })(document.documentElement.style)")
   }
 
   func setMotion(_ motion: Motion) {

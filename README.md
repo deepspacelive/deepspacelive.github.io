@@ -48,9 +48,15 @@ Open `dist/index.html` directly, or point a wallpaper host at the `dist` folder:
 ### The Mac app
 
 `mac/` holds a desktop app of its own: the page drawn behind the desktop icons on every display, with a menu
-bar item (the app icon's ringed planet) to pick the system and craft, the frame rate and the quality, to pause,
-and to open it at login.
-It draws with the system's WebKit and has no window or Dock icon of its own.
+bar item (the app icon's ringed planet) to pick the system, the craft and its camera (the imager, an instrument's
+false-colour map, or the chase view of the craft from outside: the page's `view`), the frame rate and the
+quality, to show or hide the panels, to pause, and to open it at login. With the chase view, *Frame the Craft…*
+opens a window on the picture, the shape of the display, in which dragging goes round the craft and scrolling or
+pinching comes nearer; *Use This View* keeps that place for the system (the page's `eye`), and *Back to the Usual
+View* forgets it.
+It draws with the system's WebKit and has no window or Dock icon of its own. Its panels (*Show Panels*, on by
+default) are the page's title bar and the craft's card, laid out for a desktop (`wall=1`): clear of the menu bar
+and the Dock, which the app passes as `inset` and keeps up to date, and with nothing on them to press.
 
 ```sh
 mac/build.sh             # builds the page and the app: mac/build/DeepSpaceLive.app
@@ -68,8 +74,8 @@ The certificate goes into a keychain of the script's own, deleted after.
 
 ```sh
 APPLE_API_ISSUER=<issuer ID> mac/release.sh
-gh release create mac-v1.0.0 mac/build/DeepSpaceLive-1.0.0.dmg mac/build/DeepSpaceLive-1.0.0.dmg.sha256 \
-  --title "DeepSpaceLive for Mac 1.0.0"
+gh release create mac-v1.1.0 mac/build/DeepSpaceLive-1.1.0.dmg mac/build/DeepSpaceLive-1.1.0.dmg.sha256 \
+  --title "DeepSpaceLive for Mac 1.1.0"
 ```
 
 The version is `CFBundleShortVersionString` in `mac/Info.plist`.

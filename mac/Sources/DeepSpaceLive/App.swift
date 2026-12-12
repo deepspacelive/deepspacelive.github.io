@@ -83,19 +83,48 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private func layout() {
     walls.forEach { $0.close() }
     let screens = settings.allDisplays ? NSScreen.screens : Array(NSScreen.screens.prefix(1))
-    let url = source.url(settings.query(saving: saving))
+    let query = settings.query(saving: saving)
     walls = screens.map { screen in
       let wall = Wallpaper(screen: screen, configuration: configuration)
       wall.visibilityChanged = { [weak self] in self?.syncPause() }
-      wall.load(url)
+      wall.load(source, query)
       return wall
     }
     syncPause()
   }
 
+  /// The window for framing the craft seen from outside; one at a time.
+  private var framer: Framer?
+
+  /// Opens a window on the picture seen from outside, the shape of the main display, to put the eye where it
+  /// should be; what is chosen there is kept for that system and the wallpapers drawn again from it.
+  private func frame(_ scene: Scene) {
+    if let framer {
+      framer.show()
+      return
+    }
+    let query = settings.query(saving: false).filter { $0.name != "view" && $0.name != "fps" } + [URLQueryItem(name: "view", value: CHASE.view)]
+    let shown = Framer(source: source, query: query, screen: NSScreen.main ?? NSScreen.screens[0]) { [weak self] choice in
+      guard let self else { return }
+      switch choice {
+      case .usual?:
+        settings.setEye(nil, of: scene)
+        reload()
+      case .framed(let eye)?:
+        settings.setEye(eye, of: scene)
+        reload()
+      case nil:
+        break
+      }
+      framer = nil
+    }
+    framer = shown
+    shown.show()
+  }
+
   private func reload() {
-    let url = source.url(settings.query(saving: saving))
-    walls.forEach { $0.load(url) }
+    let query = settings.query(saving: saving)
+    walls.forEach { $0.load(source, query) }
   }
 
   private func setAway(_ away: Bool) {
@@ -103,9 +132,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     syncPause()
   }
 
-  /// Once a second: whether the Mac has been left alone, and how much of each display windows cover.
+  /// Once a second: whether the Mac has been left alone, how much of each display windows cover, and whether the
+  /// Dock or the menu bar has moved.
   private func look() {
     guard !away else { return }
+    walls.forEach { $0.syncInsets() }
     var changed = false
     let minutes = settings.idleMinutes
     let idle = minutes > 0 && Watch.idleSeconds() >= Double(minutes * 60)
@@ -176,6 +207,24 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
       }))
     }
+    let looking = settings.camera(of: current)
+    var cameras: [NSMenuItem] = current.cameras.map { camera in
+      ActionItem(camera.label, checked: camera.view == looking.view) { [unowned self] in
+        settings.setCamera(camera, of: current)
+        reload()
+      }
+    }
+    if looking.view == CHASE.view {
+      cameras.append(.separator())
+      cameras.append(ActionItem("Frame the Craft…") { [unowned self] in frame(current) })
+      if settings.eye(of: current) != nil {
+        cameras.append(ActionItem("Back to the Usual View") { [unowned self] in
+          settings.setEye(nil, of: current)
+          reload()
+        })
+      }
+    }
+    menu.addItem(submenu("Camera", cameras))
     menu.addItem(.separator())
 
     menu.addItem(submenu("Frame Rate", FRAME_RATES.map { fps in
@@ -190,6 +239,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reload()
       }
     }))
+    menu.addItem(ActionItem("Show Panels", checked: settings.panels) { [unowned self] in
+      settings.panels.toggle()
+      reload()
+    })
     if saving {
       let fps = settings.frameRate(saving: true), quality = settings.drawnQuality(saving: true)
       let label = QUALITIES.first { $0.id == quality }?.label ?? quality
